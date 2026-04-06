@@ -1,0 +1,2524 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>HYDRO·TWIN Ω — Jumeau Numérique d'un petit bassin</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;400;600;700;900&family=Fira+Code:wght@300;400;500&family=Cinzel+Decorative:wght@400;700&display=swap');
+
+/* ╔══════════════════════════════════╗
+   ║  DESIGN SYSTEM — HYDRO·TWIN Ω   ║
+   ╚══════════════════════════════════╝ */
+:root {
+  /* Core palette */
+  --bg:      #010609;
+  --surface: #040e18;
+  --panel:   #061524;
+  --card:    #071a2b;
+  --border:  #0d2e4a;
+  --line:    #153d5c;
+  --dim:     #1c5070;
+  --muted:   #2870a0;
+  --soft:    #3d8ec0;
+  --text:    #6ab8d8;
+  --bright:  #9ad0e8;
+  --snow:    #daf0f8;
+  /* Accent */
+  --cyan:    #00deff;
+  --teal:    #00ffcc;
+  --amber:   #ffc840;
+  --coral:   #ff6b35;
+  --red:     #ff2d55;
+  --violet:  #b04dff;
+  /* Basin colors */
+  --oueme:   #00deff;
+  --mono:    #00ffcc;
+  --zou:     #ffc840;
+  --alibori: #ff6b35;
+  --okpara:  #b04dff;
+  /* Misc */
+  --radius:  3px;
+  --font-display: 'Barlow Condensed', sans-serif;
+  --font-mono:    'Fira Code', monospace;
+}
+
+*,*::before,*::after { box-sizing:border-box; margin:0; padding:0; }
+html,body { height:100vh; overflow:hidden; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ══════════════════════════════════════
+   CANVAS LAYERS
+══════════════════════════════════════ */
+#cvBg, #cvRain {
+  position: fixed; inset: 0;
+  pointer-events: none; z-index: 0;
+}
+#cvBg  { z-index: 0; }
+#cvRain{ z-index: 1; opacity: 0; transition: opacity 1s; }
+#cvRain.active { opacity: 1; }
+
+/* ══════════════════════════════════════
+   SCAN LINE
+══════════════════════════════════════ */
+.scanline {
+  position: fixed; left:0; right:0; height:1px;
+  background: linear-gradient(90deg, transparent 0%, rgba(0,222,255,.1) 50%, transparent 100%);
+  pointer-events: none; z-index: 2;
+  animation: scan 14s linear infinite;
+}
+@keyframes scan { from{top:-1px} to{top:100vh} }
+
+/* ══════════════════════════════════════
+   CURSOR
+══════════════════════════════════════ */
+.cursor {
+  position: fixed; pointer-events: none; z-index: 9999;
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 1.5px solid var(--cyan);
+  transform: translate(-50%,-50%);
+  transition: width .15s, height .15s, border-color .2s, opacity .2s;
+  mix-blend-mode: screen;
+}
+.cursor::after {
+  content:''; position:absolute; inset:0; margin:auto;
+  width:4px; height:4px; border-radius:50%;
+  background: var(--cyan);
+}
+.cursor.big { width:30px; height:30px; border-color:var(--teal); }
+.cursor-dot {
+  position: fixed; pointer-events: none; z-index: 9998;
+  width:6px; height:6px; border-radius:50%;
+  background: rgba(0,222,255,.3);
+  transform: translate(-50%,-50%);
+  transition: left .2s ease, top .2s ease;
+}
+
+/* ══════════════════════════════════════
+   SPLASH
+══════════════════════════════════════ */
+#splash {
+  position: fixed; inset:0; z-index:8000;
+  background: var(--bg);
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 0;
+  transition: opacity .7s ease;
+}
+#splash.out { opacity:0; pointer-events:none; }
+
+.sp-eyebrow {
+  font-family: var(--font-mono); font-size:8px;
+  letter-spacing:5px; color:var(--dim); text-transform:uppercase;
+  margin-bottom:24px;
+  animation: fadeUp .6s .1s both;
+}
+.sp-title {
+  font-family: 'Cinzel Decorative', serif;
+  font-size: clamp(34px,7vw,88px); font-weight:700;
+  letter-spacing:10px; color: var(--snow); line-height:1;
+  text-shadow: 0 0 40px rgba(0,222,255,.4), 0 0 100px rgba(0,222,255,.12);
+  animation: fadeUp .7s .25s both;
+}
+.sp-title .sp-ω { color: var(--cyan); }
+.sp-sub {
+  font-family: var(--font-mono); font-size:12px; color:var(--soft);
+  margin-top:12px; letter-spacing:2px;
+  animation: fadeUp .7s .4s both;
+}
+.sp-author {
+  font-family: var(--font-display);
+  font-size:16px; font-weight:600; letter-spacing:4px;
+  color: var(--teal); margin-top:6px; text-transform:uppercase;
+  animation: fadeUp .7s .55s both;
+  text-shadow: 0 0 20px rgba(0,255,204,.3);
+}
+.sp-inst {
+  font-size:8.5px; color:var(--dim); letter-spacing:2.5px;
+  margin-top:4px;
+  animation: fadeUp .7s .65s both;
+}
+.sp-bar-wrap {
+  width:300px; height:2px; background:var(--border);
+  border-radius:1px; margin-top:36px; overflow:hidden;
+  animation: fadeUp .5s .75s both;
+}
+.sp-bar {
+  height:100%; width:0;
+  background: linear-gradient(90deg, var(--cyan), var(--teal));
+  box-shadow: 0 0 12px var(--cyan);
+  transition: width .35s ease;
+}
+.sp-status {
+  font-size:8px; color:var(--dim); letter-spacing:2px;
+  margin-top:10px; height:12px;
+  animation: fadeUp .4s .8s both;
+}
+
+@keyframes fadeUp {
+  from { opacity:0; transform:translateY(14px); }
+  to   { opacity:1; transform:translateY(0); }
+}
+
+/* ══════════════════════════════════════
+   TOPBAR
+══════════════════════════════════════ */
+.topbar {
+  flex-shrink:0; height:54px; position:relative; z-index:200;
+  display: flex; align-items: stretch;
+  background: rgba(1,6,9,.98);
+  border-bottom: 1px solid var(--border);
+}
+
+.tb-logo {
+  display: flex; align-items: center; gap:12px;
+  padding: 0 18px;
+  border-right: 1px solid var(--border);
+  flex-shrink: 0;
+  position: relative;
+}
+.tb-logo::after {
+  content:''; position:absolute; right:-1px; top:20%; bottom:20%;
+  width:1px;
+  background: linear-gradient(to bottom, transparent, var(--cyan), transparent);
+}
+.logo-text {
+  font-family: var(--font-display);
+  font-size:22px; font-weight:900; letter-spacing:5px;
+  color: var(--snow);
+  text-shadow: 0 0 18px rgba(0,222,255,.3);
+  line-height:1;
+}
+.logo-text .lω { color:var(--cyan); }
+.logo-meta { display:flex; flex-direction:column; gap:1px; }
+.logo-sub  { font-size:7px; letter-spacing:2px; color:var(--muted); text-transform:uppercase; }
+.logo-auth { font-size:7.5px; letter-spacing:1.5px; color:var(--teal); font-family:var(--font-display); font-weight:600; }
+
+/* Basin tabs */
+.tb-basins { display:flex; align-items:stretch; flex:1; padding:0 6px; }
+.btab {
+  display:flex; align-items:center; gap:7px;
+  padding:0 13px; border:none; background:transparent;
+  color:var(--dim); font-family:var(--font-mono); font-size:9.5px;
+  cursor:none; border-bottom:2px solid transparent;
+  transition:all .22s; white-space:nowrap;
+  position:relative;
+}
+.btab:hover { color:var(--bright); background:rgba(0,222,255,.025); }
+.btab.active { color:var(--snow); border-bottom-color:var(--btc,var(--cyan)); }
+.btab .bd {
+  width:7px; height:7px; border-radius:50%;
+  background:var(--btc,var(--cyan)); flex-shrink:0;
+  transition: box-shadow .3s;
+}
+.btab.active .bd { animation: bpulse 2s ease-in-out infinite; }
+@keyframes bpulse {
+  0%,100%{ box-shadow:0 0 5px var(--btc,var(--cyan)); }
+  50%    { box-shadow:0 0 14px var(--btc,var(--cyan)), 0 0 28px rgba(0,222,255,0.35); }
+}
+.btab .bn { font-weight:500; }
+.btab .ba { font-size:7px; color:var(--dim); display:none; }
+.btab.active .ba { display:block; }
+
+/* Right controls */
+.tb-right {
+  display:flex; align-items:center; gap:8px;
+  padding:0 14px; border-left:1px solid var(--border);
+  flex-shrink:0;
+}
+.tctl { display:flex; flex-direction:column; gap:2px; }
+.tctl-lbl { font-size:7px; letter-spacing:2px; text-transform:uppercase; color:var(--muted); }
+
+select {
+  background: var(--surface); border:1px solid var(--border);
+  color: var(--bright); font-family:var(--font-mono); font-size:9.5px;
+  padding:4px 22px 4px 8px; border-radius:var(--radius);
+  cursor:none; outline:none; min-width:130px;
+  appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%232870a0'/%3E%3C/svg%3E");
+  background-repeat:no-repeat; background-position:right 7px center;
+  background-color:var(--surface);
+  transition:border-color .2s;
+}
+select:hover, select:focus { border-color:var(--cyan); }
+select option { background:var(--panel); }
+
+.btn {
+  position:relative; overflow:hidden;
+  padding:5px 14px; border:1px solid var(--border);
+  background:transparent; color:var(--text);
+  font-family:var(--font-mono); font-size:8.5px;
+  cursor:none; border-radius:var(--radius);
+  letter-spacing:1px; transition:all .2s; white-space:nowrap;
+}
+.btn::before {
+  content:''; position:absolute; inset:0;
+  background:var(--cyan); transform:scaleX(0); transform-origin:left;
+  transition:transform .2s; opacity:.1;
+}
+.btn:hover::before { transform:scaleX(1); }
+.btn:hover { border-color:var(--cyan); color:var(--snow); }
+.btn.primary { border-color:var(--cyan); color:var(--cyan); }
+.btn.primary:hover { color:var(--bg); }
+.btn.primary:hover::before { opacity:1; }
+.btn:disabled { opacity:.4; pointer-events:none; }
+
+#clock { font-size:12px; color:var(--teal); letter-spacing:2px; font-variant-numeric:tabular-nums; }
+
+/* ══════════════════════════════════════
+   LAYOUT
+══════════════════════════════════════ */
+.layout {
+  flex:1; display:grid;
+  grid-template-columns: 290px 1fr 370px;
+  min-height:0; overflow:hidden;
+  position:relative; z-index:2;
+}
+
+/* ══════════════════════════════════════
+   LEFT PANEL
+══════════════════════════════════════ */
+.lpanel {
+  background:rgba(1,6,9,.97);
+  border-right:1px solid var(--border);
+  display:flex; flex-direction:column;
+  overflow:hidden;
+}
+
+/* Alert */
+.alert {
+  display:none; align-items:center; gap:9px;
+  padding:7px 13px; font-size:8.5px; flex-shrink:0;
+  border-bottom:1px solid; animation:fadeUp .3s both;
+}
+.alert.show.ok     { display:flex; background:rgba(0,255,204,.04); border-color:rgba(0,255,204,.3); color:var(--teal); }
+.alert.show.warn   { display:flex; background:rgba(255,200,64,.04); border-color:rgba(255,200,64,.3); color:var(--amber); }
+.alert.show.danger { display:flex; background:rgba(255,45,85,.05); border-color:rgba(255,45,85,.3); color:var(--red); }
+.al-ico { font-size:15px; flex-shrink:0; }
+
+/* Section header */
+.sec {
+  padding:9px 13px 8px; flex-shrink:0;
+  border-bottom:1px solid var(--border);
+}
+.sec-title {
+  font-size:7.5px; letter-spacing:3px; text-transform:uppercase;
+  color:var(--muted); display:flex; align-items:center; gap:7px;
+  margin-bottom:8px;
+}
+.sec-title::after { content:''; flex:1; height:1px; background:var(--border); }
+
+/* équation ticker */
+.eq-ticker {
+  padding:10px 13px; flex-shrink:0;
+  border-bottom:1px solid var(--border);
+  background:rgba(0,222,255,.015);
+}
+.eq-title { font-size:7px; letter-spacing:3px; color:var(--muted); text-transform:uppercase; margin-bottom:7px; display:flex; align-items:center; gap:6px; }
+.eq-title::after { content:''; flex:1; height:1px; background:var(--border); }
+.eq-body { font-family:var(--font-mono); font-size:11.5px; color:var(--cyan); letter-spacing:.5px; min-height:18px; }
+.eq-body.typing::after { content:'▌'; animation:blink .6s step-end infinite; color:var(--teal); }
+@keyframes blink { 50%{opacity:0} }
+.eq-note { font-size:8.5px; color:var(--muted); margin-top:5px; font-style:italic; }
+.eq-chips { display:flex; flex-wrap:wrap; gap:4px; margin-top:8px; }
+.eq-chip {
+  font-size:7.5px; padding:2px 8px; border-radius:2px;
+  background:rgba(0,222,255,.07); border:1px solid var(--border);
+  color:var(--soft); letter-spacing:.4px; transition:all .35s; cursor:none;
+}
+.eq-chip.hl { background:rgba(0,222,255,.18); border-color:var(--cyan); color:var(--cyan); box-shadow:0 0 8px rgba(0,222,255,.2); }
+
+/* KPIs */
+.kpi-wrap { padding:9px 11px; flex-shrink:0; border-bottom:1px solid var(--border); }
+.kpi-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+
+.kpi {
+  background:rgba(7,21,43,.8); border:1px solid var(--border);
+  border-radius:var(--radius); padding:9px 10px 8px;
+  position:relative; overflow:hidden;
+  transition:border-color .3s, transform .15s;
+}
+.kpi::after {
+  content:''; position:absolute; bottom:0; left:0; right:0; height:2px;
+  background:var(--kc,var(--cyan)); transform:scaleX(0);
+  transition:transform .9s cubic-bezier(.4,0,.2,1);
+}
+.kpi.ready::after { transform:scaleX(1); }
+.kpi:hover { border-color:var(--kc,var(--cyan)); transform:translateY(-1px); }
+.kpi-badge { position:absolute; top:5px; right:6px; font-size:6px; letter-spacing:1px; color:var(--dim); text-transform:uppercase; }
+.kpi-lbl { font-size:7px; letter-spacing:2.5px; text-transform:uppercase; color:var(--muted); margin-bottom:4px; }
+.kpi-val {
+  font-family:var(--font-display); font-size:28px; font-weight:900;
+  color:var(--kc,var(--cyan)); line-height:1; letter-spacing:0;
+}
+.kpi-unit { font-size:7.5px; color:var(--dim); margin-top:2px; }
+.kpi-trend { font-size:8px; margin-top:5px; }
+.kpi-trend.up { color:var(--teal); } .kpi-trend.dn { color:var(--red); } .kpi-trend.nx { color:var(--muted); }
+.kpi-spark { position:absolute; bottom:7px; right:5px; width:48px; height:18px; opacity:.3; }
+
+/* Interprétation auto */
+.interp-box { padding:9px 13px; flex-shrink:0; border-bottom:1px solid var(--border); }
+.ib-text { font-size:8.5px; color:var(--bright); line-height:1.75; }
+.ib-text .k  { color:var(--cyan); font-weight:500; }
+.ib-text .w  { color:var(--amber); }
+.ib-text .d  { color:var(--red); }
+.ib-text .g  { color:var(--teal); }
+
+/* SPI mini chart */
+.spi-row { display:flex; gap:2px; align-items:flex-end; margin-top:7px; height:22px; }
+.spi-bar { flex:1; border-radius:1px; min-width:4px; transition:height .5s ease; }
+
+/* Pluvio list */
+.plist-header { padding:8px 13px 6px; flex-shrink:0; }
+.plist-search {
+  width:100%; background:var(--surface); border:1px solid var(--border);
+  color:var(--bright); font-family:var(--font-mono); font-size:9.5px;
+  padding:5px 10px; border-radius:var(--radius); outline:none;
+  transition:border-color .2s; margin-top:5px;
+}
+.plist-search:focus { border-color:var(--cyan); }
+.plist-sort { display:flex; gap:5px; margin-top:5px; }
+.sort-btn {
+  font-size:7.5px; padding:2px 7px; border-radius:1px;
+  border:1px solid var(--border); background:transparent;
+  color:var(--muted); cursor:none; transition:all .2s; letter-spacing:.5px;
+}
+.sort-btn:hover,.sort-btn.active { border-color:var(--cyan); color:var(--cyan); }
+
+.plist-scroll { flex:1; overflow-y:auto; min-height:0; }
+.plist-scroll::-webkit-scrollbar { width:3px; }
+.plist-scroll::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+
+.pitem {
+  display:grid; grid-template-columns:1fr auto;
+  align-items:center; gap:6px;
+  padding:6px 13px; border-bottom:1px solid rgba(13,46,74,.3);
+  cursor:none; transition:background .12s;
+}
+.pitem:hover { background:rgba(0,222,255,.04); }
+.pitem.sel   { background:rgba(0,222,255,.09); border-left:2px solid var(--cyan); padding-left:11px; }
+.pi-name { font-size:9.5px; color:var(--snow); }
+.pi-dep  { font-size:7.5px; color:var(--muted); }
+.pi-right { display:flex; align-items:center; gap:6px; }
+.pi-bar  { width:40px; height:3px; background:rgba(255,255,255,.05); border-radius:1px; }
+.pi-fill { height:100%; border-radius:1px; transition:width .9s ease; }
+.pi-v    { font-family:var(--font-display); font-size:12px; font-weight:700; min-width:32px; text-align:right; }
+.pi-dot  { width:7px; height:7px; border-radius:50%; flex-shrink:0; }
+
+/* ══════════════════════════════════════
+   MAP CENTER
+══════════════════════════════════════ */
+.mapcenter { position:relative; overflow:hidden; }
+#map { width:100%; height:100%; }
+
+.mbox {
+  position:absolute; z-index:500;
+  background:rgba(1,6,9,.93); border:1px solid var(--border);
+  border-radius:var(--radius); font-family:var(--font-mono);
+  backdrop-filter:blur(12px);
+}
+.mbox-title { top:12px; left:12px; padding:10px 14px; }
+.mb-basin {
+  font-family:var(--font-display); font-size:16px; font-weight:900;
+  letter-spacing:3px; color:var(--snow);
+}
+.mb-sub { font-size:7.5px; color:var(--muted); margin-top:3px; letter-spacing:1px; }
+
+.mbox-info { top:12px; right:12px; padding:9px 13px; min-width:175px; }
+.mi-row { display:flex; justify-content:space-between; gap:14px; font-size:8.5px; margin-bottom:3px; }
+.mi-row span:first-child  { color:var(--muted); }
+.mi-row span:last-child   { color:var(--snow); }
+
+.mbox-legend { bottom:35px; left:12px; padding:9px 12px; }
+.ml-title { font-size:7px; letter-spacing:2px; color:var(--muted); text-transform:uppercase; margin-bottom:7px; }
+.ml-row   { display:flex; align-items:center; gap:7px; font-size:8px; color:var(--text); margin-bottom:4px; }
+.ml-sym   { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+
+.mbox-scale { bottom:35px; right:12px; padding:8px 12px; }
+.msc-grad {
+  width:100px; height:7px; border-radius:2px; margin:5px 0 3px;
+  background:linear-gradient(90deg,#001525,#004488,#0099cc,#00ffcc,#ffcc00,#ff4400);
+}
+.msc-lbl { display:flex; justify-content:space-between; font-size:6.5px; color:var(--muted); }
+
+.map-banner {
+  position:absolute; bottom:0; left:0; right:0; z-index:400;
+  padding:5px 14px; font-size:8.5px; letter-spacing:.5px;
+  text-align:center; border-top:1px solid;
+}
+.map-banner.ok   { background:rgba(0,255,204,.04); border-color:rgba(0,255,204,.25); color:var(--teal); }
+.map-banner.warn { background:rgba(255,200,64,.05); border-color:rgba(255,200,64,.25); color:var(--amber); }
+.map-banner.err  { background:rgba(255,45,85,.05);  border-color:rgba(255,45,85,.25);  color:var(--red); }
+
+/* Leaflet dark */
+.leaflet-container { background:#010d1a !important; }
+.leaflet-tile      { filter:brightness(.48) saturate(.3) hue-rotate(185deg); }
+.leaflet-popup-content-wrapper {
+  background:rgba(1,6,9,.97) !important; border:1px solid var(--border) !important;
+  border-radius:4px !important; color:var(--text) !important;
+  font-family:var(--font-mono) !important; font-size:11px !important;
+  box-shadow:0 8px 32px rgba(0,0,0,.95) !important;
+}
+.leaflet-popup-tip { background:var(--panel) !important; }
+.leaflet-popup-close-button { color:var(--muted) !important; font-size:18px !important; line-height:20px !important; }
+
+/* ══════════════════════════════════════
+   RIGHT PANEL
+══════════════════════════════════════ */
+.rpanel {
+  background:rgba(1,6,9,.97);
+  border-left:1px solid var(--border);
+  display:flex; flex-direction:column;
+  overflow:hidden;
+}
+
+.tabs { display:flex; border-bottom:1px solid var(--border); flex-shrink:0; }
+.tab {
+  flex:1; padding:9px 4px; border:none; background:transparent;
+  color:var(--muted); font-family:var(--font-mono); font-size:8.5px;
+  cursor:none; letter-spacing:.5px; text-align:center;
+  border-bottom:2px solid transparent; transition:all .2s;
+}
+.tab:hover { color:var(--bright); }
+.tab.active { color:var(--snow); border-bottom-color:var(--cyan); }
+
+.tab-body { flex:1; overflow:hidden; position:relative; }
+.tpane {
+  display:none; height:100%; overflow-y:auto; padding:12px 13px;
+  scrollbar-width:thin; scrollbar-color:var(--border) transparent;
+}
+.tpane::-webkit-scrollbar { width:3px; }
+.tpane::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+.tpane.active { display:block; }
+
+/* Chart block */
+.cblock { margin-bottom:18px; }
+.cblock-hdr { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:3px; }
+.cblock-title {
+  font-family:var(--font-display); font-size:11px; font-weight:700;
+  letter-spacing:1.5px; color:var(--snow);
+}
+.cblock-sub { font-size:7.5px; color:var(--muted); margin-top:2px; }
+.cbadge {
+  font-size:7px; padding:2px 7px; border-radius:1px;
+  background:rgba(0,222,255,.07); border:1px solid var(--border);
+  color:var(--muted); letter-spacing:1.5px; white-space:nowrap;
+}
+
+/* équation display */
+.eq-display {
+  padding:7px 11px; margin-bottom:10px;
+  background:rgba(7,21,43,.95); border:1px solid var(--border);
+  border-radius:var(--radius); font-family:var(--font-mono);
+  font-size:11px; color:var(--cyan); letter-spacing:.5px;
+  text-align:center; position:relative;
+}
+.eq-display::before {
+  content:'ÉQ.'; position:absolute; top:3px; left:8px;
+  font-size:6px; letter-spacing:2px; color:var(--dim);
+}
+
+canvas { display:block; max-height:175px; }
+canvas.tall { max-height:220px; }
+
+/* Interpretation */
+.interp {
+  margin-top:8px; padding:9px 11px;
+  background:rgba(0,222,255,.03); border:1px solid rgba(0,222,255,.12);
+  border-left:3px solid var(--cyan);
+  border-radius:0 var(--radius) var(--radius) 0;
+  font-size:8.5px; color:var(--bright); line-height:1.7;
+}
+.interp-lbl { font-size:6.5px; letter-spacing:2.5px; text-transform:uppercase; color:var(--cyan); margin-bottom:5px; }
+.interp.warn   { border-left-color:var(--amber); border-color:rgba(255,200,64,.12);  background:rgba(255,200,64,.03);  }
+.interp.danger { border-left-color:var(--red);   border-color:rgba(255,45,85,.12);   background:rgba(255,45,85,.04); }
+.interp.good   { border-left-color:var(--teal);  border-color:rgba(0,255,204,.12);   background:rgba(0,255,204,.03); }
+
+/* Bilan table */
+.btable { width:100%; border-collapse:collapse; font-size:9.5px; }
+.btable th {
+  font-size:7px; letter-spacing:2px; text-transform:uppercase;
+  color:var(--muted); padding:5px 8px; border-bottom:1px solid var(--border); text-align:left;
+}
+.btable td { padding:8px; border-bottom:1px solid rgba(13,46,74,.3); }
+.btable tr:hover td { background:rgba(0,222,255,.025); }
+.bt-sym { font-style:italic; font-size:10px; }
+.bt-val { font-family:var(--font-display); font-size:16px; font-weight:700; }
+.bt-bar-bg { background:rgba(255,255,255,.04); border-radius:1px; height:3px; flex:1; }
+.bt-bar-fg { height:100%; border-radius:1px; transition:width 1.1s cubic-bezier(.4,0,.2,1); }
+.bt-flag  { font-size:7.5px; text-align:right; white-space:nowrap; }
+
+/* Forecast */
+.fc-scroll { display:flex; gap:5px; padding-bottom:5px; overflow-x:auto; scrollbar-width:thin; }
+.fc-scroll::-webkit-scrollbar { height:3px; }
+.fc-scroll::-webkit-scrollbar-thumb { background:var(--border); }
+.fc-card {
+  flex-shrink:0; width:64px;
+  background:rgba(7,21,43,.9); border:1px solid var(--border);
+  border-radius:var(--radius); padding:8px 5px;
+  display:flex; flex-direction:column; align-items:center; gap:4px;
+  transition:border-color .2s, transform .18s; cursor:none;
+}
+.fc-card:hover { border-color:var(--cyan); transform:translateY(-2px); }
+.fc-dt   { font-size:7px; color:var(--muted); text-align:center; }
+.fc-ico  { font-size:19px; }
+.fc-p    { font-family:var(--font-display); font-size:14px; font-weight:700; }
+.fc-prob { font-size:7px; color:var(--dim); }
+
+/* Compare table */
+.ctable { width:100%; border-collapse:collapse; font-size:9.5px; }
+.ctable th { font-size:7px; letter-spacing:2px; text-transform:uppercase; color:var(--muted); padding:5px 8px; border-bottom:1px solid var(--border); }
+.ctable td { padding:8px; border-bottom:1px solid rgba(13,46,74,.3); }
+.ct-val { font-family:var(--font-display); font-size:15px; font-weight:700; }
+.rank { font-size:7.5px; padding:1px 6px; border-radius:2px; letter-spacing:1px; }
+
+/* SPI gauge strip */
+.spi-strip { display:flex; gap:2px; align-items:flex-end; height:24px; margin-top:6px; }
+.spi-col { flex:1; border-radius:1px 1px 0 0; min-width:4px; transition:height .6s ease; cursor:none; }
+
+/* Stats summary */
+.stats-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:10px; }
+.stat-item { background:rgba(7,21,43,.8); border:1px solid var(--border); border-radius:2px; padding:7px 9px; }
+.stat-lbl { font-size:7px; letter-spacing:2px; text-transform:uppercase; color:var(--muted); margin-bottom:3px; }
+.stat-val { font-family:var(--font-display); font-size:18px; font-weight:700; }
+.stat-unit { font-size:7.5px; color:var(--dim); }
+
+/* Watermark */
+.watermark {
+  position:fixed; bottom:44px; right:14px; z-index:3;
+  font-family:var(--font-display); font-size:8px; font-weight:600;
+  color:rgba(0,222,255,.09); letter-spacing:2.5px;
+  pointer-events:none; writing-mode:vertical-rl;
+  transform:rotate(180deg); user-select:none;
+}
+
+/* Progress bar top */
+.progress-bar {
+  position:fixed; top:0; left:0; z-index:9999;
+  height:2px; background:linear-gradient(90deg,var(--cyan),var(--teal));
+  box-shadow:0 0 8px var(--cyan); width:0;
+  transition:width .3s ease;
+}
+
+/* Spinner */
+.spin { animation:rot .7s linear infinite; display:inline-block; }
+@keyframes rot { to{transform:rotate(360deg)} }
+</style>
+</head>
+<body>
+
+<!-- ══ LAYERS ══ -->
+<canvas id="cvBg"></canvas>
+<canvas id="cvRain"></canvas>
+<div class="scanline"></div>
+<div class="cursor" id="cur"></div>
+<div class="cursor-dot" id="curDot"></div>
+<div class="watermark">DOMINIQUE AKPITI HOSSOU · INE/UAC · GIRE S3A54 · BÉNIN</div>
+<div class="progress-bar" id="pbar"></div>
+
+<!-- ══ SPLASH ══ -->
+<div id="splash">
+  <div class="sp-eyebrow">Institut National de l'Eau — UAC — République du Bénin</div>
+  <div class="sp-title">HYDRO·TWIN <span class="sp-ω">Ω</span></div>
+  <div class="sp-sub">Jumeau Numérique · Réseau Pluviométrique Multi-Bassins</div>
+  <div class="sp-author">Dominique Akpiti HOSSOU</div>
+  <div class="sp-inst">Licence GIRE S3A54 · INE / UAC · Hydrologie 4.0</div>
+  <div class="sp-bar-wrap"><div class="sp-bar" id="spBar"></div></div>
+  <div class="sp-status" id="spSt">Initialisation…</div>
+</div>
+
+<!-- ══ TOPBAR ══ -->
+<header class="topbar">
+  <div class="tb-logo">
+    <div>
+      <div class="logo-text">HYDRO·TWIN <span class="lω">Ω</span></div>
+    </div>
+    <div class="logo-meta">
+      <div class="logo-sub">Réseau Pluviométrique Multi-Bassins · Bénin</div>
+      <div class="logo-auth">D. Akpiti HOSSOU · INE/UAC · GIRE S3A54</div>
+    </div>
+  </div>
+
+  <div class="tb-basins" id="btabs">
+    <button class="btab active" data-b="oueme" style="--btc:var(--oueme)" onclick="switchBasin('oueme')">
+      <div class="bd"></div><div><div class="bn">OUÉMÉ</div><div class="ba">50 000 km² · 26 stations</div></div>
+    </button>
+    <button class="btab" data-b="mono"    style="--btc:var(--mono)"    onclick="switchBasin('mono')">
+      <div class="bd"></div><div><div class="bn">MONO</div><div class="ba">23 000 km² · 15 stations</div></div>
+    </button>
+    <button class="btab" data-b="zou"     style="--btc:var(--zou)"     onclick="switchBasin('zou')">
+      <div class="bd"></div><div><div class="bn">ZOU</div><div class="ba">12 000 km² · 10 stations</div></div>
+    </button>
+    <button class="btab" data-b="alibori" style="--btc:var(--alibori)" onclick="switchBasin('alibori')">
+      <div class="bd"></div><div><div class="bn">ALIBORI</div><div class="ba">35 000 km² · 10 stations</div></div>
+    </button>
+    <button class="btab" data-b="okpara"  style="--btc:var(--okpara)"  onclick="switchBasin('okpara')">
+      <div class="bd"></div><div><div class="bn">OKPARA</div><div class="ba">9 600 km² · 6 stations</div></div>
+    </button>
+  </div>
+
+  <div class="tb-right">
+    <div class="tctl">
+      <div class="tctl-lbl">Scénario</div>
+      <select id="selScen" onchange="applyScen()">
+        <option value="normal">🌦 Observé ERA5</option>
+        <option value="drought">☀ Sécheresse −62%</option>
+        <option value="flood">🌊 Crue +110%</option>
+      </select>
+    </div>
+    <div class="tctl">
+      <div class="tctl-lbl">Période</div>
+      <select id="selDays" onchange="reload()">
+        <option value="180">6 mois</option>
+        <option value="365" selected>1 an</option>
+        <option value="730">2 ans</option>
+      </select>
+    </div>
+    <button class="btn primary" id="btnLoad" onclick="reload()"><span>▶ CHARGER</span></button>
+    <button class="btn" onclick="doExportCSV()">⬇ CSV</button>
+    <button class="btn" onclick="doExportJSON()">⬇ JSON</button>
+    <div id="clock">--:--:--</div>
+  </div>
+</header>
+
+<!-- ══ LAYOUT ══ -->
+<div class="layout">
+
+  <!-- ════ LEFT ════ -->
+  <aside class="lpanel">
+
+    <!-- Alert -->
+    <div class="alert" id="alertBar">
+      <span class="al-ico" id="alertIco"></span>
+      <span id="alertMsg"></span>
+    </div>
+
+    <!-- équation ticker -->
+    <div class="eq-ticker">
+      <div class="eq-title">Équation du Bilan Hydrologique</div>
+      <div class="eq-body" id="eqBody"></div>
+      <div class="eq-note" id="eqNote">GR2M · Mouelhi et al. (2006) · Agrégation Thiessen</div>
+      <div class="eq-chips" id="eqChips">
+        <span class="eq-chip" id="ec0">P = précipitation ERA5</span>
+        <span class="eq-chip" id="ec1">ETR = évapotransp. réelle</span>
+        <span class="eq-chip" id="ec2">R = ruissellement</span>
+        <span class="eq-chip" id="ec3">ΔS = Δ stock sol</span>
+        <span class="eq-chip" id="ec4">Q = débit exutoire</span>
+        <span class="eq-chip" id="ec5">X₁ = 300 mm</span>
+        <span class="eq-chip" id="ec6">X₂ = 1.25</span>
+      </div>
+    </div>
+
+    <!-- KPIs -->
+    <div class="kpi-wrap">
+      <div class="sec-title" style="margin-bottom:8px">Indicateurs Clés</div>
+      <div class="kpi-grid">
+        <div class="kpi" style="--kc:var(--cyan)">
+          <div class="kpi-badge">GR2M</div>
+          <div class="kpi-lbl">Débit Moyen</div>
+          <div class="kpi-val" id="kvQ">—</div>
+          <div class="kpi-unit">m³/s · exutoire</div>
+          <div class="kpi-trend" id="ktQ"></div>
+          <svg class="kpi-spark" id="spQ"></svg>
+        </div>
+        <div class="kpi" style="--kc:var(--teal)">
+          <div class="kpi-badge">ERA5</div>
+          <div class="kpi-lbl">Pluie Bassin</div>
+          <div class="kpi-val" id="kvP">—</div>
+          <div class="kpi-unit">mm/mois · Thiessen</div>
+          <div class="kpi-trend" id="ktP"></div>
+          <svg class="kpi-spark" id="spP"></svg>
+        </div>
+        <div class="kpi" style="--kc:var(--amber)">
+          <div class="kpi-badge">GR2M</div>
+          <div class="kpi-lbl">ETR Annuelle</div>
+          <div class="kpi-val" id="kvETR">—</div>
+          <div class="kpi-unit">mm · annuel</div>
+          <div class="kpi-trend" id="ktETR"></div>
+        </div>
+        <div class="kpi" style="--kc:var(--red)">
+          <div class="kpi-badge">GR2M</div>
+          <div class="kpi-lbl">Indice Crue</div>
+          <div class="kpi-val" id="kvCrue">—</div>
+          <div class="kpi-unit">/ 10 · risque</div>
+          <div class="kpi-trend" id="ktCrue"></div>
+        </div>
+        <div class="kpi" style="--kc:var(--coral)">
+          <div class="kpi-badge">GR2M</div>
+          <div class="kpi-lbl">Recharge Nappe</div>
+          <div class="kpi-val" id="kvRch">—</div>
+          <div class="kpi-unit">mm/mois · percolation</div>
+        </div>
+        <div class="kpi" style="--kc:var(--soft)">
+          <div class="kpi-badge">NET</div>
+          <div class="kpi-lbl">Pluviomètres</div>
+          <div class="kpi-val" id="kvNp">—</div>
+          <div class="kpi-unit">stations actives</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Interprétation auto -->
+    <div class="interp-box">
+      <div class="sec-title">Interprétation Automatique</div>
+      <div class="ib-text" id="ibMain">En attente des données…</div>
+      <div class="spi-strip" id="spiStrip"></div>
+    </div>
+
+    <!-- Pluvio list -->
+    <div class="plist-header">
+      <div class="sec-title">Réseau Pluviométrique</div>
+      <input class="plist-search" id="pSearch" placeholder="🔍 Filtrer commune / département…" oninput="filterPluv(this.value)">
+      <div class="plist-sort">
+        <button class="sort-btn active" id="sortP"   onclick="sortPluv('P')">P ↓</button>
+        <button class="sort-btn"        id="sortLat"  onclick="sortPluv('lat')">Lat N→S</button>
+        <button class="sort-btn"        id="sortDep"  onclick="sortPluv('dep')">Dépt A-Z</button>
+      </div>
+    </div>
+    <div class="plist-scroll" id="plist"></div>
+
+  </aside>
+
+  <!-- ════ MAP ════ -->
+  <main class="mapcenter">
+    <div id="map"></div>
+
+    <div class="mbox mbox-title">
+      <div class="mb-basin" id="mapBasin">—</div>
+      <div class="mb-sub"   id="mapSub">—</div>
+    </div>
+
+    <div class="mbox mbox-info" id="mapInfo">
+      <div id="mapInfoBody" style="font-size:8px;color:var(--muted)">Cliquez sur une station</div>
+    </div>
+
+    <div class="mbox mbox-legend">
+      <div class="ml-title">Légende</div>
+      <div class="ml-row"><div class="ml-sym" style="background:var(--cyan)"></div>Pluviomètre (taille ∝ P)</div>
+      <div class="ml-row"><div class="ml-sym" style="background:#ffd060;border-radius:2px"></div>Station hydrométrique</div>
+      <div class="ml-row"><div class="ml-sym" style="background:var(--red);border-radius:2px"></div>Exutoire</div>
+      <div class="ml-row"><div class="ml-sym" style="background:rgba(255,45,85,.25);border:1px dashed var(--red);border-radius:2px"></div>Zone à risque (crue)</div>
+    </div>
+
+    <div class="mbox mbox-scale">
+      <div style="font-size:7px;letter-spacing:1.5px;color:var(--muted);margin-bottom:4px">PLUIE MENSUELLE (mm)</div>
+      <div class="msc-grad"></div>
+      <div class="msc-lbl"><span>0</span><span>60</span><span>150</span><span>240</span><span>300+</span></div>
+    </div>
+
+    <div class="map-banner ok" id="mapBanner"><span id="mapBannerMsg">Initialisation…</span></div>
+  </main>
+
+  <!-- ════ RIGHT ════ -->
+  <aside class="rpanel">
+    <div class="tabs">
+      <button class="tab active" onclick="showTab('hydro')">HYDRO</button>
+      <button class="tab"        onclick="showTab('bilan')">BILAN</button>
+      <button class="tab"        onclick="showTab('prev')">PRÉVIS.</button>
+      <button class="tab"        onclick="showTab('stats')">STATS</button>
+      <button class="tab"        onclick="showTab('cmp')">BASSINS</button>
+    </div>
+
+    <div class="tab-body">
+
+      <!-- ── HYDRO ── -->
+      <div class="tpane active" id="tab-hydro">
+        <div class="cblock">
+          <div class="eq-display">Q(t) = [R(t) + Pc(t)·X₂] · A / (30·86400)</div>
+          <div class="cblock-hdr">
+            <div><div class="cblock-title">HYDROGRAMME</div><div class="cblock-sub" id="sub-hydro">—</div></div>
+            <div class="cbadge" id="badge-scen">—</div>
+          </div>
+          <canvas id="chHydro" class="tall"></canvas>
+          <div class="interp" id="ib-hydro"><div class="interp-lbl">INTERPRÉTATION</div><span id="ibt-hydro"></span></div>
+        </div>
+        <div class="cblock">
+          <div class="eq-display">P_bv(t) = Σᵢ [wᵢ · Pᵢ(t)]  [Thiessen]</div>
+          <div class="cblock-hdr">
+            <div><div class="cblock-title">PRÉCIPITATIONS ERA5</div><div class="cblock-sub">Moyenne pondérée Thiessen — mm/mois</div></div>
+            <div class="cbadge">SATELLITE</div>
+          </div>
+          <canvas id="chRain"></canvas>
+          <div class="interp" id="ib-rain"><div class="interp-lbl">INTERPRÉTATION</div><span id="ibt-rain"></span></div>
+        </div>
+        <div class="cblock">
+          <div class="cblock-hdr">
+            <div><div class="cblock-title">COURBE DÉBIT-DURÉE (FDA)</div><div class="cblock-sub">Fréquence empirique de dépassement</div></div>
+            <div class="cbadge">ANALYSE FRÉQ.</div>
+          </div>
+          <canvas id="chFDC"></canvas>
+          <div class="interp" id="ib-fdc"><div class="interp-lbl">INTERPRÉTATION</div><span id="ibt-fdc"></span></div>
+        </div>
+      </div>
+
+      <!-- ── BILAN ── -->
+      <div class="tpane" id="tab-bilan">
+        <div class="cblock">
+          <div class="eq-display">P = ETR + R + ΔS + Q_sout  [mm/mois]</div>
+          <div class="cblock-hdr">
+            <div><div class="cblock-title">BILAN HYDRIQUE DÉTAILLÉ</div><div class="cblock-sub">Moyenne mensuelle — Agrégation Thiessen ERA5</div></div>
+          </div>
+          <table class="btable">
+            <thead><tr><th>Composante</th><th>Symb.</th><th>mm/mois</th><th>%P</th><th>Barre</th><th>Rôle</th></tr></thead>
+            <tbody id="bilanBody"></tbody>
+          </table>
+          <div class="interp good" id="ib-bilan"><div class="interp-lbl">INTERPRÉTATION</div><span id="ibt-bilan"></span></div>
+        </div>
+        <div class="cblock" style="margin-top:10px">
+          <div class="cblock-hdr">
+            <div><div class="cblock-title">BILAN MENSUEL EMPILÉ</div><div class="cblock-sub">ETR + Ruissellement + Recharge (mm)</div></div>
+            <div class="cbadge">mm</div>
+          </div>
+          <canvas id="chBilan"></canvas>
+        </div>
+        <div class="cblock">
+          <div class="eq-display">ETR = min(P + S·0.05 , ETP·0.9)</div>
+          <div class="cblock-hdr">
+            <div><div class="cblock-title">ETR vs ETP PENMAN-MONTEITH</div><div class="cblock-sub">Évapotranspiration réelle vs potentielle</div></div>
+          </div>
+          <canvas id="chETP"></canvas>
+          <div class="interp" id="ib-etp"><div class="interp-lbl">INTERPRÉTATION</div><span id="ibt-etp"></span></div>
+        </div>
+        <div class="cblock">
+          <div class="eq-display">S(t) = S(t-1) + Ps(t) − Es(t)  ; S ∈ [0, X₁]</div>
+          <div class="cblock-hdr">
+            <div><div class="cblock-title">RÉSERVOIR SOL GR2M</div><div class="cblock-sub">% capacité — X₁ = 300 mm</div></div>
+          </div>
+          <canvas id="chSol"></canvas>
+          <div class="interp" id="ib-sol"><div class="interp-lbl">INTERPRÉTATION</div><span id="ibt-sol"></span></div>
+        </div>
+      </div>
+
+      <!-- ── PRÉVISIONS ── -->
+      <div class="tpane" id="tab-prev">
+        <div class="cblock">
+          <div class="cblock-hdr">
+            <div><div class="cblock-title">PRÉVISIONS 16 JOURS</div><div class="cblock-sub" id="fcSub">GFS · ICON · ECMWF via Open-Meteo</div></div>
+            <div class="cbadge" id="fcRange">—</div>
+          </div>
+          <div class="fc-scroll" id="fcStrip"></div>
+        </div>
+        <div class="cblock" style="margin-top:10px">
+          <div class="cblock-hdr">
+            <div><div class="cblock-title">PRÉCIPITATIONS PRÉVUES</div></div>
+            <div class="cbadge">mm/j</div>
+          </div>
+          <canvas id="chFC"></canvas>
+          <div class="interp" id="ib-fc"><div class="interp-lbl">INTERPRÉTATION</div><span id="ibt-fc"></span></div>
+        </div>
+        <div class="cblock">
+          <div class="cblock-hdr"><div><div class="cblock-title">SOURCES DE DONNÉES</div></div></div>
+          <table class="btable">
+            <thead><tr><th>Variable</th><th>Source</th><th>Type</th><th>Résol.</th></tr></thead>
+            <tbody>
+              <tr><td style="color:var(--bright)">Pluie P(t)</td><td style="color:var(--cyan)">Open-Meteo ERA5</td><td>Réanalyse</td><td>~9 km</td></tr>
+              <tr><td style="color:var(--bright)">ETP FAO-56</td><td style="color:var(--cyan)">Open-Meteo</td><td>Calculée</td><td>~9 km</td></tr>
+              <tr><td style="color:var(--bright)">Température</td><td style="color:var(--cyan)">ERA5 Copernicus</td><td>Réanalyse</td><td>~9 km</td></tr>
+              <tr><td style="color:var(--bright)">Rayonnement</td><td style="color:var(--teal)">NASA POWER MERRA-2</td><td>Satellite</td><td>~55 km/1 mois</td></tr>
+              <tr><td style="color:var(--bright)">Humidité/T°</td><td style="color:var(--teal)">NASA POWER MERRA-2</td><td>Satellite</td><td>~55 km/1 mois</td></tr>
+              <tr><td style="color:var(--bright)">Prévisions</td><td style="color:var(--amber)">GFS/ICON/ECMWF</td><td>NWP Modèle</td><td>~11 km</td></tr>
+              <tr><td style="color:var(--bright)">Débit Q(t)</td><td style="color:var(--violet)">GR2M · INE/UAC</td><td>Calculé</td><td>Mensuel</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ── STATS ── -->
+      <div class="tpane" id="tab-stats">
+        <div class="cblock">
+          <div class="cblock-hdr"><div><div class="cblock-title">STATISTIQUES DESCRIPTIVES</div><div class="cblock-sub">Débit mensuel GR2M (m³/s)</div></div></div>
+          <div class="stats-grid" id="statsGrid"></div>
+        </div>
+        <div class="cblock">
+          <div class="eq-display">SPI = (P − P̄) / σP  [Indice standardisé]</div>
+          <div class="cblock-hdr">
+            <div><div class="cblock-title">INDICE PLUVIOMÉTRIQUE SPI</div><div class="cblock-sub">Standardized Precipitation Index</div></div>
+          </div>
+          <canvas id="chSPI"></canvas>
+          <div class="interp" id="ib-spi"><div class="interp-lbl">INTERPRÉTATION</div><span id="ibt-spi"></span></div>
+        </div>
+        <div class="cblock">
+          <div class="cblock-hdr">
+            <div><div class="cblock-title">DISTRIBUTION DES DÉBITS</div><div class="cblock-sub">Boîte à moustaches GR2M</div></div>
+          </div>
+          <canvas id="chBox"></canvas>
+        </div>
+        <div class="cblock">
+          <div class="eq-display">R(t) = max(0, P − ETP/2 − Ps) · 0.6</div>
+          <div class="cblock-hdr">
+            <div><div class="cblock-title">RECHARGE NAPPE MENSUELLE</div><div class="cblock-sub">Percolation profonde GR2M (mm/mois)</div></div>
+          </div>
+          <canvas id="chRch"></canvas>
+          <div class="interp" id="ib-rch"><div class="interp-lbl">INTERPRÉTATION</div><span id="ibt-rch"></span></div>
+        </div>
+      </div>
+
+      <!-- ── COMPARE ── -->
+      <div class="tpane" id="tab-cmp">
+        <div class="cblock">
+          <div class="eq-display">Ic = min(10, Q_max / 50)  [Indice crue]</div>
+          <div class="cblock-hdr">
+            <div><div class="cblock-title">DÉBIT INTER-BASSINS</div><div class="cblock-sub">Comparaison Q moyen simulé GR2M</div></div>
+          </div>
+          <canvas id="chCmp" class="tall"></canvas>
+          <div class="interp" id="ib-cmp"><div class="interp-lbl">INTERPRÉTATION</div><span id="ibt-cmp"></span></div>
+        </div>
+        <div class="cblock">
+          <div class="cblock-hdr"><div><div class="cblock-title">TABLEAU RÉCAPITULATIF</div></div></div>
+          <table class="ctable">
+            <thead><tr><th>Bassin</th><th>Q moy</th><th>P ann</th><th>Crue</th><th>ETR</th><th>Rang</th></tr></thead>
+            <tbody id="cmpBody"></tbody>
+          </table>
+          <div class="interp" id="ib-cmp2" style="margin-top:8px"><div class="interp-lbl">INTERPRÉTATION</div><span id="ibt-cmp2"></span></div>
+        </div>
+        <div class="cblock">
+          <div class="cblock-hdr">
+            <div><div class="cblock-title">SCÉNARIOS OUÉMÉ</div><div class="cblock-sub">Normal · Sécheresse · Crue extrême</div></div>
+          </div>
+          <canvas id="chScen"></canvas>
+          <div class="interp" id="ib-scen"><div class="interp-lbl">INTERPRÉTATION</div><span id="ibt-scen"></span></div>
+        </div>
+      </div>
+
+    </div><!-- /tab-body -->
+  </aside>
+
+</div><!-- /layout -->
+
+<!-- ══════════════════════════════════════════════════════════
+     JAVASCRIPT
+══════════════════════════════════════════════════════════ -->
+<script>
+/* ════════════════════════════════
+   CURSOR
+════════════════════════════════ */
+const $cur = document.getElementById('cur');
+const $dot = document.getElementById('curDot');
+let mx = 0, my = 0, dx = 0, dy = 0;
+document.addEventListener('mousemove', e => {
+  mx = e.clientX; my = e.clientY;
+  $cur.style.left = mx + 'px'; $cur.style.top = my + 'px';
+});
+(function moveDot() {
+  dx += (mx - dx) * .15; dy += (my - dy) * .15;
+  $dot.style.left = dx + 'px'; $dot.style.top = dy + 'px';
+  requestAnimationFrame(moveDot);
+})();
+document.querySelectorAll('button,select,input,.pitem,.btab,.fc-card').forEach(el => {
+  el.addEventListener('mouseenter', () => $cur.classList.add('big'));
+  el.addEventListener('mouseleave', () => $cur.classList.remove('big'));
+});
+
+/* ════════════════════════════════
+   BG CANVAS — Topo contours
+════════════════════════════════ */
+(function bgAnim() {
+  const cv = document.getElementById('cvBg');
+  const ctx = cv.getContext('2d');
+  let W, H;
+  const nodes = [];
+  const resize = () => {
+    W = cv.width = window.innerWidth;
+    H = cv.height = window.innerHeight;
+    nodes.length = 0;
+    for (let i = 0; i < 8; i++) {
+      nodes.push({
+        cx: Math.random() * W, cy: Math.random() * H,
+        rx: 80 + Math.random() * 180, ry: 35 + Math.random() * 100,
+        ang: Math.random() * Math.PI,
+        t: Math.random() * Math.PI * 2,
+        sp: 0.00012 + Math.random() * 0.0002,
+        n: 3 + Math.floor(Math.random() * 5),
+        al: 0.012 + Math.random() * 0.016
+      });
+    }
+  };
+  resize();
+  window.addEventListener('resize', resize);
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    for (const nd of nodes) {
+      nd.t += nd.sp;
+      for (let k = 0; k < nd.n; k++) {
+        const sc = (1 + 0.15 * Math.sin(nd.t)) * (0.5 + k * 0.2);
+        ctx.save();
+        ctx.translate(nd.cx, nd.cy);
+        ctx.rotate(nd.ang + nd.t * 0.07);
+        ctx.scale(sc, sc * 0.52);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, nd.rx, nd.ry, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(0,222,255,${nd.al / (k + 1)})`;
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+})();
+
+/* ════════════════════════════════
+   RAIN CANVAS
+════════════════════════════════ */
+(function rainAnim() {
+  const cv = document.getElementById('cvRain');
+  const ctx = cv.getContext('2d');
+  let W, H, drops = [], active = false;
+  const resize = () => { W = cv.width = window.innerWidth; H = cv.height = window.innerHeight; };
+  resize();
+  window.addEventListener('resize', resize);
+  function init(heavy) {
+    drops = [];
+    const n = heavy ? 300 : 80;
+    for (let i = 0; i < n; i++) {
+      drops.push({ x: Math.random() * W, y: Math.random() * H,
+        len: heavy ? 14 + Math.random() * 18 : 8 + Math.random() * 10,
+        sp: heavy ? 8 + Math.random() * 5 : 4 + Math.random() * 3,
+        a: 0.08 + Math.random() * 0.2 });
+    }
+  }
+  function draw() {
+    if (!active) { ctx.clearRect(0, 0, W, H); return; }
+    ctx.clearRect(0, 0, W, H);
+    for (const d of drops) {
+      ctx.beginPath();
+      ctx.moveTo(d.x, d.y);
+      ctx.lineTo(d.x - 0.8, d.y + d.len);
+      ctx.strokeStyle = `rgba(0,222,255,${d.a})`;
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+      d.y += d.sp;
+      if (d.y > H) { d.y = -d.len; d.x = Math.random() * W; }
+    }
+    requestAnimationFrame(draw);
+  }
+  window.setRain = function(mode) {
+    const el = document.getElementById('cvRain');
+    if (mode === 'off') { active = false; el.classList.remove('active'); }
+    else { active = true; el.classList.add('active'); init(mode === 'heavy'); draw(); }
+  };
+})();
+
+/* ════════════════════════════════
+   CLOCK
+════════════════════════════════ */
+(function clock() {
+  const el  = document.getElementById('clock');
+  const pad = v => String(v).padStart(2, '0');
+  const tick = () => {
+    // Heure locale WAT (UTC+1) — Bénin
+    const n   = new Date();
+    const wat = new Date(n.toLocaleString('en-US', { timeZone: 'Africa/Porto-Novo' }));
+    el.textContent = `${pad(wat.getHours())}:${pad(wat.getMinutes())}:${pad(wat.getSeconds())} WAT`;
+  };
+  tick(); setInterval(tick, 1000);
+})();
+
+/* ════════════════════════════════
+   PROGRESS BAR
+════════════════════════════════ */
+function setPbar(p) { document.getElementById('pbar').style.width = p + '%'; }
+
+/* ════════════════════════════════
+   BASIN DATA
+════════════════════════════════ */
+const BASIN_COLORS = { oueme:'#00deff', mono:'#00ffcc', zou:'#ffc840', alibori:'#ff6b35', okpara:'#b04dff' };
+
+const BASINS = {
+  oueme: {
+    name:"Bassin de l'Ouémé", fleuve:'Ouémé', area:50000, exutoire:'Bonou',
+    center:[8.5,2.3], zoom:7, color:'#00deff',
+    stations:[
+      {id:'beterou', name:'Bétérou',  lat:9.20, lon:2.27, alt:350, area:10605, river:'Ouémé',   type:'hydro'},
+      {id:'save',    name:'Savè',     lat:8.03, lon:2.48, alt:195, area:23600, river:'Ouémé',   type:'hydro'},
+      {id:'kaboua',  name:'Kaboua',   lat:9.55, lon:2.08, alt:410, area:6800,  river:'Ouémé',   type:'hydro'},
+      {id:'bonou',   name:'Bonou',    lat:6.90, lon:2.45, alt:20,  area:50000, river:'Ouémé',   type:'exutoire'},
+    ],
+    pluvio:[
+      {id:'p01',commune:'Tchaourou',     dep:'Borgou',    lat:8.87, lon:2.60, alt:340},
+      {id:'p02',commune:'Bembérèkè',     dep:'Borgou',    lat:10.23,lon:2.66, alt:430},
+      {id:'p03',commune:"N'Dali",         dep:'Borgou',    lat:9.86, lon:2.72, alt:400},
+      {id:'p04',commune:'Nikki',          dep:'Borgou',    lat:9.94, lon:3.21, alt:390},
+      {id:'p05',commune:'Kalalé',         dep:'Borgou',    lat:10.30,lon:3.37, alt:410},
+      {id:'p06',commune:'Parakou',        dep:'Borgou',    lat:9.34, lon:2.63, alt:392},
+      {id:'p07',commune:'Sinendé',        dep:'Borgou',    lat:10.00,lon:2.38, alt:420},
+      {id:'p08',commune:'Copargo',        dep:'Donga',     lat:9.83, lon:1.62, alt:480},
+      {id:'p09',commune:'Djougou',        dep:'Donga',     lat:9.70, lon:1.67, alt:421},
+      {id:'p10',commune:'Ouaké',          dep:'Donga',     lat:9.72, lon:1.40, alt:460},
+      {id:'p11',commune:'Bassila',        dep:'Donga',     lat:9.00, lon:1.67, alt:380},
+      {id:'p12',commune:'Bantè',          dep:'Collines',  lat:8.42, lon:1.88, alt:310},
+      {id:'p13',commune:'Dassa-Zoumè',    dep:'Collines',  lat:7.75, lon:2.18, alt:220},
+      {id:'p14',commune:'Glazoué',        dep:'Collines',  lat:8.00, lon:2.25, alt:230},
+      {id:'p15',commune:'Ouèssè',         dep:'Collines',  lat:8.83, lon:2.50, alt:280},
+      {id:'p16',commune:'Savalou',        dep:'Collines',  lat:7.93, lon:1.97, alt:200},
+      {id:'p17',commune:'Savè',           dep:'Collines',  lat:8.03, lon:2.48, alt:195},
+      {id:'p18',commune:'Ifangni',        dep:'Plateau',   lat:6.67, lon:2.68, alt:55},
+      {id:'p19',commune:'Kétou',          dep:'Plateau',   lat:7.36, lon:2.60, alt:90},
+      {id:'p20',commune:'Pobè',           dep:'Plateau',   lat:6.97, lon:2.67, alt:70},
+      {id:'p21',commune:'Sakété',         dep:'Plateau',   lat:6.73, lon:2.67, alt:50},
+      {id:'p22',commune:'Bonou',          dep:'Ouémé',     lat:6.90, lon:2.45, alt:20},
+      {id:'p23',commune:'Adjohoun',       dep:'Ouémé',     lat:6.70, lon:2.47, alt:15},
+      {id:'p24',commune:'Dangbo',         dep:'Ouémé',     lat:6.58, lon:2.52, alt:12},
+      {id:'p25',commune:'Porto-Novo',     dep:'Ouémé',     lat:6.37, lon:2.42, alt:5},
+      {id:'p26',commune:'Aguégués',       dep:'Ouémé',     lat:6.47, lon:2.47, alt:3},
+    ]
+  },
+  mono: {
+    name:'Bassin du Mono', fleuve:'Mono', area:23000, exutoire:'Athiémé',
+    center:[7.8,1.6], zoom:7, color:'#00ffcc',
+    stations:[
+      {id:'athieme',name:'Athiémé',lat:6.57,lon:1.67,alt:25,area:23000,river:'Mono',type:'exutoire'},
+      {id:'lokossa',name:'Lokossa',lat:6.97,lon:1.72,alt:45,area:18000,river:'Mono',type:'hydro'},
+    ],
+    pluvio:[
+      {id:'m01',commune:'Athiémé',    dep:'Mono',   lat:6.57,lon:1.67,alt:25},
+      {id:'m02',commune:'Bopa',       dep:'Mono',   lat:6.58,lon:1.97,alt:20},
+      {id:'m03',commune:'Comè',       dep:'Mono',   lat:6.40,lon:1.88,alt:15},
+      {id:'m04',commune:'Grand-Popo', dep:'Mono',   lat:6.28,lon:1.82,alt:5},
+      {id:'m05',commune:'Houéyogbé',  dep:'Mono',   lat:6.78,lon:1.73,alt:35},
+      {id:'m06',commune:'Lokossa',    dep:'Mono',   lat:6.97,lon:1.72,alt:45},
+      {id:'m07',commune:'Aplahoué',   dep:'Couffo', lat:6.93,lon:1.68,alt:60},
+      {id:'m08',commune:'Dogbo',      dep:'Couffo', lat:6.80,lon:1.78,alt:40},
+      {id:'m09',commune:'Klouékanmè', dep:'Couffo', lat:7.00,lon:1.93,alt:60},
+      {id:'m10',commune:'Lalo',       dep:'Couffo', lat:6.90,lon:1.88,alt:50},
+      {id:'m11',commune:'Toviklin',   dep:'Couffo', lat:7.22,lon:1.80,alt:70},
+      {id:'m12',commune:'Djakotomey', dep:'Couffo', lat:7.17,lon:1.72,alt:75},
+      {id:'m13',commune:'Natitingou', dep:'Atacora',lat:10.32,lon:1.38,alt:460},
+      {id:'m14',commune:'Tanguiéta',  dep:'Atacora',lat:10.62,lon:1.27,alt:340},
+      {id:'m15',commune:'Boukoumbé',  dep:'Atacora',lat:10.18,lon:1.10,alt:380},
+    ]
+  },
+  zou: {
+    name:'Bassin du Zou', fleuve:'Zou', area:12000, exutoire:'Domè',
+    center:[7.3,2.1], zoom:8, color:'#ffc840',
+    stations:[
+      {id:'dome',  name:'Domè',  lat:7.00,lon:2.20,alt:60, area:12000,river:'Zou',type:'exutoire'},
+      {id:'abomey',name:'Abomey',lat:7.18,lon:2.02,alt:225,area:8000, river:'Zou',type:'hydro'},
+    ],
+    pluvio:[
+      {id:'z01',commune:'Abomey',       dep:'Zou',lat:7.18,lon:2.02,alt:225},
+      {id:'z02',commune:'Agbangnizoun', dep:'Zou',lat:7.10,lon:1.97,alt:210},
+      {id:'z03',commune:'Bohicon',      dep:'Zou',lat:7.18,lon:2.07,alt:200},
+      {id:'z04',commune:'Covè',         dep:'Zou',lat:7.22,lon:2.37,alt:160},
+      {id:'z05',commune:'Djidja',       dep:'Zou',lat:7.28,lon:1.93,alt:230},
+      {id:'z06',commune:'Ouinhi',       dep:'Zou',lat:7.00,lon:2.47,alt:70},
+      {id:'z07',commune:'Zagnanado',    dep:'Zou',lat:7.27,lon:2.35,alt:160},
+      {id:'z08',commune:'Za-Kpota',     dep:'Zou',lat:7.13,lon:2.22,alt:180},
+      {id:'z09',commune:'Zogbodomey',   dep:'Zou',lat:7.00,lon:2.10,alt:100},
+      {id:'z10',commune:'Zangnanado',   dep:'Zou',lat:7.25,lon:2.28,alt:150},
+    ]
+  },
+  alibori: {
+    name:'Bassin Alibori-Mékrou', fleuve:'Alibori', area:35000, exutoire:'Malanville',
+    center:[11.0,2.9], zoom:7, color:'#ff6b35',
+    stations:[
+      {id:'malanville',name:'Malanville',lat:11.87,lon:3.38,alt:205,area:35000,river:'Niger',  type:'exutoire'},
+      {id:'kandi',     name:'Kandi',     lat:11.13,lon:2.94,alt:290,area:20000,river:'Alibori',type:'hydro'},
+    ],
+    pluvio:[
+      {id:'a01',commune:'Banikoara',  dep:'Alibori',lat:11.30,lon:2.43,alt:310},
+      {id:'a02',commune:'Gogounou',   dep:'Alibori',lat:10.83,lon:2.83,alt:320},
+      {id:'a03',commune:'Kandi',      dep:'Alibori',lat:11.13,lon:2.94,alt:290},
+      {id:'a04',commune:'Karimama',   dep:'Alibori',lat:12.07,lon:3.18,alt:220},
+      {id:'a05',commune:'Malanville', dep:'Alibori',lat:11.87,lon:3.38,alt:205},
+      {id:'a06',commune:'Ségbana',    dep:'Alibori',lat:10.92,lon:3.70,alt:270},
+      {id:'a07',commune:'Kérou',      dep:'Atacora',lat:10.83,lon:2.12,alt:380},
+      {id:'a08',commune:'Péhonco',    dep:'Atacora',lat:10.97,lon:1.98,alt:400},
+      {id:'a09',commune:'Kouandé',    dep:'Atacora',lat:10.33,lon:1.68,alt:450},
+      {id:'a10',commune:'Cobly',      dep:'Atacora',lat:10.60,lon:1.15,alt:390},
+    ]
+  },
+  okpara: {
+    name:"Bassin de l'Okpara", fleuve:'Okpara', area:9600, exutoire:'Kaboua',
+    center:[8.8,2.5], zoom:8, color:'#b04dff',
+    stations:[
+      {id:'kaboua2',name:'Kaboua (Okpara)',lat:9.55,lon:2.08,alt:410,area:9600,river:'Okpara',type:'exutoire'},
+    ],
+    pluvio:[
+      {id:'k01',commune:'Bembérèkè',    dep:'Borgou',    lat:10.23,lon:2.66,alt:430},
+      {id:'k02',commune:'Abomey-Calavi', dep:'Atlantique',lat:6.45,lon:2.35,alt:20},
+      {id:'k03',commune:'Allada',        dep:'Atlantique',lat:6.67,lon:2.15,alt:70},
+      {id:'k04',commune:'Toffo',         dep:'Atlantique',lat:6.98,lon:2.08,alt:80},
+      {id:'k05',commune:'Zè',            dep:'Atlantique',lat:6.75,lon:2.28,alt:50},
+      {id:'k06',commune:'Kpomassè',      dep:'Atlantique',lat:6.88,lon:1.90,alt:65},
+    ]
+  }
+};
+
+/* ════════════════════════════════
+   GR2M MODEL
+════════════════════════════════ */
+function runGR2M(Parr, ETPa, s0, A) {
+  const X1 = 300, X2 = 1.25;
+  let S = X1 * (s0 || 0.5);
+  let out = [];
+  for (let cyc = 0; cyc < 3; cyc++) {
+    out = [];
+    for (let i = 0; i < Parr.length; i++) {
+      const P = Parr[i] || 0;
+      const ETP = ETPa[i] || 120;
+      const Pn = Math.max(0, P - ETP * 0.5);
+      const En = Math.max(0, ETP * 0.5 - P);
+      const Ps = Pn > 0 ? X1 * (1 - (S/X1)**2) * Math.tanh(Pn/X1) / (1 + (S/X1) * Math.tanh(Pn/X1)) : 0;
+      const Es = En > 0 ? S * (2 - S/X1) * Math.tanh(En/X1) / (1 + (1 - S/X1) * Math.tanh(En/X1)) : 0;
+      S = Math.max(1, Math.min(X1, S + Ps - Es));
+      const ETR = Math.min(P + S * 0.05, ETP * 0.9);
+      const Pc = S * (1 - 1 / Math.sqrt(1 + (S / (9 * X1))**2));
+      S = Math.max(1, S - Pc);
+      const R = Math.max(0, P - ETP * 0.5 - Ps) * 0.6;
+      const Qmm = R + Pc * X2;
+      const Q = Qmm * A * 1e3 / (30 * 86400);
+      out.push({
+        P, ETP,
+        ETR:   +ETR.toFixed(1),
+        R:     +R.toFixed(1),
+        Perc:  +Pc.toFixed(1),
+        S_pct: +(S / X1 * 100).toFixed(1),
+        Q:     +Q.toFixed(1),
+        Qmm:   +Qmm.toFixed(1),
+        crue:  +Math.min(10, Q / 50).toFixed(2)
+      });
+    }
+  }
+  return out;
+}
+
+/* ════════════════════════════════
+   STATISTICS HELPERS
+════════════════════════════════ */
+const avg  = a => a.reduce((s,v)=>s+v,0) / (a.length||1);
+const mmax = a => Math.max(...a, 0);
+const mmin = a => a.length ? Math.min(...a) : 0;
+const std  = a => { const m=avg(a); return Math.sqrt(a.reduce((s,v)=>s+(v-m)**2,0)/(a.length||1)); };
+const med  = a => { const s=[...a].sort((x,y)=>x-y); const m=Math.floor(s.length/2); return s.length%2?s[m]:(s[m-1]+s[m])/2; };
+const cv   = a => avg(a)>0 ? std(a)/avg(a) : 0;
+const q25  = a => { const s=[...a].sort((x,y)=>x-y); return s[Math.floor(s.length*0.25)]; };
+const q75  = a => { const s=[...a].sort((x,y)=>x-y); return s[Math.floor(s.length*0.75)]; };
+const spi  = a => { const m=avg(a),s=std(a)||1; return a.map(v=>+((v-m)/s).toFixed(2)); };
+
+/* ════════════════════════════════
+   APP STATE
+════════════════════════════════ */
+const APP = {
+  basin:    'oueme',
+  scen:     'normal',
+  days:     365,
+  monthly:  [],
+  pluvData: {},
+  forecasts:[],
+  kpis:     {},
+  allData:  {},
+  nasaData: null,
+  filter:   '',
+  sortKey:  'P',
+  selPluv:  null
+};
+
+let LEAFMAP = null;
+const LMARKERS = {};
+const LSTATIONS = {};
+let CHARTS = {};
+
+/* ════════════════════════════════
+   ERA5 FETCH
+════════════════════════════════ */
+async function fetchERA5(lat, lon, days) {
+  const end   = new Date();
+  const start = new Date(end.getTime() - days * 86400000);
+  // Correction heure locale WAT (UTC+1) — éviter décalage de date
+  const fmtLocal = d => {
+    const off = d.getTimezoneOffset() * 60000;
+    return new Date(d.getTime() - off).toISOString().slice(0, 10);
+  };
+  const fmt = fmtLocal;
+  const url = 'https://archive-api.open-meteo.com/v1/archive?' + new URLSearchParams({
+    latitude: lat, longitude: lon,
+    start_date: fmt(start), end_date: fmt(end),
+    daily: 'precipitation_sum,temperature_2m_max,temperature_2m_min,et0_fao_evapotranspiration',
+    timezone: 'Africa/Porto-Novo'
+  });
+  try {
+    const r = await fetch(url, { signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(22000) : undefined) });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch { return null; }
+}
+
+async function fetchForecast(lat, lon) {
+  const url = 'https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({
+    latitude: lat, longitude: lon,
+    daily: 'precipitation_sum,temperature_2m_max,et0_fao_evapotranspiration,precipitation_probability_max,weathercode',
+    timezone: 'Africa/Porto-Novo',
+    forecast_days: 16
+  });
+  try {
+    const r = await fetch(url, { signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined) });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch { return null; }
+}
+
+/* NASA POWER MERRA-2 — données satellite mensuelles */
+async function fetchNASAPower(lat, lon) {
+  const end   = new Date();
+  const start = new Date(end.getFullYear() - 2, end.getMonth(), 1);
+  const fmtYM = d => `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}`;
+  const url = 'https://power.larc.nasa.gov/api/temporal/monthly/point?' + new URLSearchParams({
+    parameters: 'PRECTOTCORR,T2M,ALLSKY_SFC_SW_DWN,RH2M,T2M_MAX,T2M_MIN',
+    community:  'AG',
+    longitude:  lon.toFixed(4),
+    latitude:   lat.toFixed(4),
+    start:      fmtYM(start),
+    end:        fmtYM(end),
+    format:     'JSON'
+  });
+  try {
+    const r = await fetch(url, { signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined });
+    if (!r.ok) return null;
+    const d = await r.json();
+    const p = d.properties && d.properties.parameter;
+    if (!p) return null;
+    const dates = Object.keys(p.PRECTOTCORR || {});
+    return {
+      source: 'NASA POWER MERRA-2 (Langley RC)',
+      dates,
+      P_mm:      dates.map(k => +((p.PRECTOTCORR[k]||0)*30).toFixed(1)),
+      T2M:       dates.map(k => +(p.T2M[k]||25).toFixed(1)),
+      T2M_max:   dates.map(k => +(p.T2M_MAX ? p.T2M_MAX[k]||30 : 30).toFixed(1)),
+      T2M_min:   dates.map(k => +(p.T2M_MIN ? p.T2M_MIN[k]||18 : 18).toFixed(1)),
+      radiation: dates.map(k => +(p.ALLSKY_SFC_SW_DWN[k]||18).toFixed(1)),
+      RH:        dates.map(k => +(p.RH2M[k]||65).toFixed(1)),
+    };
+  } catch { return null; }
+}
+
+async function fetchBackend(bid, scen, days) {
+  try {
+    const r = await fetch(
+      `http://localhost:5000/api/basin/${bid}?scenario=${scen}&days=${days}`,
+      { signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined) }
+    );
+    if (!r.ok) return null;
+    return await r.json();
+  } catch { return null; }
+}
+
+/* journalier → mensuel (sommes & moyennes) */
+function d2m(dates, vals) {
+  const sums = {}, cnts = {};
+  dates.forEach((d, i) => {
+    const v = (vals[i] == null ? 0 : vals[i]);
+    const ym = d.slice(0, 7);
+    sums[ym] = (sums[ym] || 0) + +v;
+    cnts[ym] = (cnts[ym] || 0) + 1;
+  });
+  return {
+    sums,
+    avgs: Object.fromEntries(Object.entries(sums).map(([k, v]) => [k, v / cnts[k]]))
+  };
+}
+
+function era5ToMonthly(raw) {
+  if (!raw || !raw.daily) return {};
+  const d = raw.daily;
+  const dates = d.time || [];
+  const Pm  = d2m(dates, d.precipitation_sum || []);
+  const Em  = d2m(dates, d.et0_fao_evapotranspiration || []);
+  return Object.fromEntries(
+    Object.keys(Pm.sums).sort().map(ym => [ym, {
+      P:   +Math.max(0, Pm.sums[ym] || 0).toFixed(1),
+      ETP: +Math.max(50, Em.sums[ym] || 120).toFixed(1)
+    }])
+  );
+}
+
+/* ════════════════════════════════
+   BASIN LOAD
+════════════════════════════════ */
+async function loadBasin(bid) {
+  const cfg = BASINS[bid];
+  const fac = { normal:1, drought:.38, flood:2.1 }[APP.scen] || 1;
+  const days = +document.getElementById('selDays').value;
+
+  /* 1 — try backend */
+  setSt('Connexion backend Flask…'); setPbar(6);
+  const bd = await fetchBackend(bid, APP.scen, days);
+  if (bd && bd.monthly && bd.monthly.length) {
+    APP.monthly   = bd.monthly;
+    APP.kpis      = bd.kpis;
+    APP.forecasts = bd.forecasts || [];
+    APP.pluvData  = bd.pluviometres || {};
+    setMapBanner('ok', `✓ Flask Backend — ${cfg.pluvio.length} pluviomètres · ERA5 · GR2M`);
+    return;
+  }
+
+  /* 2 — direct ERA5 per pluviomètre */
+  const pluv = cfg.pluvio;
+  const raw  = {};
+
+  for (let i = 0; i < pluv.length; i += 4) {
+    setSt(`ERA5 · ${Math.min(i+4,pluv.length)}/${pluv.length} pluviomètres…`);
+    setPbar(8 + Math.round((i / pluv.length) * 52));
+    const batch = pluv.slice(i, i + 4);
+    const res = await Promise.all(
+      batch.map(pt => fetchERA5(pt.lat, pt.lon, days).then(r => ({ id:pt.id, mo:era5ToMonthly(r) })))
+    );
+    for (const f of res) raw[f.id] = f.mo;
+  }
+
+  /* Thiessen spatial average */
+  const allMo = new Set();
+  for (const mo of Object.values(raw)) Object.keys(mo).forEach(m => allMo.add(m));
+
+  const basinMo = {};
+  for (const ym of [...allMo].sort()) {
+    const Ps = [], Es = [];
+    for (const mo of Object.values(raw)) {
+      if (mo[ym]) { Ps.push(mo[ym].P); Es.push(mo[ym].ETP); }
+    }
+    if (!Ps.length) continue;
+    basinMo[ym] = {
+      P:   +(avg(Ps) * fac).toFixed(1),
+      ETP: +avg(Es).toFixed(1)
+    };
+  }
+
+  setPbar(64); setSt('Calcul GR2M…');
+  const months = Object.keys(basinMo).sort();
+  const Parr   = months.map(m => basinMo[m].P);
+  const ETPa   = months.map(m => basinMo[m].ETP);
+  const hydro  = runGR2M(Parr, ETPa, 0.5, cfg.area);
+
+  APP.monthly = months.map((ym, i) => ({
+    ...hydro[i],
+    ym,
+    P_scen: Parr[i],
+    P_raw:  Parr[i] / fac,
+    ETP:    ETPa[i]
+  }));
+
+  /* pluvio data for map */
+  APP.pluvData = {};
+  for (const pt of pluv) {
+    const mo = raw[pt.id] || {};
+    const last = Object.keys(mo).sort().at(-1);
+    APP.pluvData[pt.id] = {
+      ...pt,
+      P_latest:   last ? +(mo[last].P * fac).toFixed(1) : 0,
+      P_raw:      last ? mo[last].P : 0,
+      ETP_latest: last ? mo[last].ETP : 0,
+      month:      last || '—'
+    };
+  }
+
+  /* KPIs */
+  const Qs = APP.monthly.map(m => m.Q);
+  const n  = Qs.length || 1;
+  APP.kpis = {
+    Q_mean:      +avg(Qs).toFixed(1),
+    Q_max:       +mmax(Qs).toFixed(1),
+    Q_min:       +mmin(Qs).toFixed(2),
+    Q_med:       +med(Qs).toFixed(1),
+    Q_std:       +std(Qs).toFixed(1),
+    Q_cv:        +cv(Qs).toFixed(2),
+    ETR_annual:  +(avg(APP.monthly.map(m=>m.ETR)) * 12).toFixed(0),
+    R_mean:      +avg(APP.monthly.map(m=>m.R)).toFixed(1),
+    Rech_mean:   +avg(APP.monthly.map(m=>m.Perc)).toFixed(1),
+    P_monthly:   +avg(Parr).toFixed(1),
+    P_annual:    +(avg(Parr)*12).toFixed(0),
+    crue_idx:    +Math.min(10, mmax(Qs)/50).toFixed(1),
+    n_pluvio:    pluv.length,
+    deficit:     +Parr.reduce((s,p,i)=>s+Math.max(0,ETPa[i]-p),0).toFixed(0)
+  };
+
+  /* NASA POWER MERRA-2 — rayonnement satellite (silencieux) */
+  fetchNASAPower(cfg.stations[0].lat, cfg.stations[0].lon).then(nasa => {
+    if (nasa) {
+      APP.nasaData = nasa;
+      // Enrichir les KPIs avec données NASA
+      const radMoy = nasa.radiation.reduce((s,v)=>s+v,0)/(nasa.radiation.length||1);
+      const rhMoy  = nasa.RH.reduce((s,v)=>s+v,0)/(nasa.RH.length||1);
+      APP.kpis.rad_mean = +radMoy.toFixed(1);
+      APP.kpis.rh_mean  = +rhMoy.toFixed(0);
+      APP.kpis.T2M_mean = +(nasa.T2M.reduce((s,v)=>s+v,0)/(nasa.T2M.length||1)).toFixed(1);
+      // Mettre à jour le badge source
+      setMapBanner('ok', `✓ ERA5 + NASA POWER MERRA-2 · ${cfg.pluvio.length} pluviomètres · GR2M`);
+    }
+  });
+
+  /* forecast */
+  setPbar(80); setSt('Prévisions GFS…');
+  const fcRaw = await fetchForecast(cfg.stations[0].lat, cfg.stations[0].lon);
+  APP.forecasts = [];
+  if (fcRaw && fcRaw.daily) {
+    const fd = fcRaw.daily;
+    for (let i = 0; i < Math.min(16, fd.time.length); i++) {
+      APP.forecasts.push({
+        date:  fd.time[i],
+        P_mm:  +((fd.precipitation_sum[i] || 0) * fac).toFixed(1),
+        Tmax:  fd.temperature_2m_max[i],
+        ETP_mm:fd.et0_fao_evapotranspiration ? fd.et0_fao_evapotranspiration[i] : null,
+        prob:  fd.precipitation_probability_max ? fd.precipitation_probability_max[i] || 0 : 0,
+        wcode: fd.weathercode ? fd.weathercode[i] || 0 : 0
+      });
+    }
+  }
+
+  setMapBanner('ok', `✓ Open-Meteo ERA5 · ${pluv.length} pluviomètres · NASA POWER MERRA-2 · GR2M · GFS 16j`);
+  if (APP.scen === 'flood') setRain('heavy');
+  else if (APP.scen === 'normal') setRain('light');
+  else setRain('off');
+
+  /* async: load all basins for compare */
+  loadAllForCompare();
+}
+
+async function loadAllForCompare() {
+  const fac = { normal:1, drought:.38, flood:2.1 }[APP.scen] || 1;
+  const days = Math.min(+document.getElementById('selDays').value, 365);
+  for (const [bid, cfg] of Object.entries(BASINS)) {
+    const key = bid + APP.scen;
+    if (APP.allData[key]) continue;
+    const raw = await fetchERA5(cfg.stations[0].lat, cfg.stations[0].lon, days);
+    const mo = era5ToMonthly(raw || {});
+    const mons = Object.keys(mo).sort();
+    if (!mons.length) continue;
+    const Ps  = mons.map(m => mo[m].P * fac);
+    const ETPs = mons.map(m => mo[m].ETP);
+    const h   = runGR2M(Ps, ETPs, 0.5, cfg.area);
+    const Qs  = h.map(r => r.Q);
+    APP.allData[key] = {
+      Q_mean:    +avg(Qs).toFixed(1),
+      P_annual:  +(avg(Ps)*12).toFixed(0),
+      ETR_annual:+(avg(h.map(r=>r.ETR))*12).toFixed(0),
+      crue_idx:  +Math.min(10, mmax(Qs)/50).toFixed(1),
+      color:     cfg.color, name:cfg.name,
+      Q_arr:     Qs, P_arr: Ps
+    };
+  }
+  renderCompare();
+}
+
+/* ════════════════════════════════
+   MAP
+════════════════════════════════ */
+function initMap() {
+  LEAFMAP = L.map('map', { zoomControl:false, attributionControl:false, maxZoom:14, minZoom:5 });
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19 }).addTo(LEAFMAP);
+  L.control.zoom({ position:'bottomright' }).addTo(LEAFMAP);
+}
+
+function P2r(P) { return 7 + Math.min(17, P / 13); }
+function P2bg(P, col) {
+  const a = Math.round((0.35 + Math.min(1, P/280)*0.65) * 255).toString(16).padStart(2,'0');
+  return col + a;
+}
+
+function renderMap() {
+  /* clear */
+  Object.values(LMARKERS).forEach(m => m.remove());
+  Object.values(LSTATIONS).forEach(m => m.remove());
+  Object.keys(LMARKERS).forEach(k => delete LMARKERS[k]);
+  Object.keys(LSTATIONS).forEach(k => delete LSTATIONS[k]);
+
+  const cfg = BASINS[APP.basin];
+  LEAFMAP.setView(cfg.center, cfg.zoom);
+  document.getElementById('mapBasin').textContent = cfg.name;
+  document.getElementById('mapSub').textContent =
+    `${cfg.fleuve} · A=${(cfg.area/1000).toFixed(0)}k km² · ${cfg.pluvio.length} pluviomètres · Exutoire : ${cfg.exutoire}`;
+
+  for (const pt of cfg.pluvio) {
+    const pd = APP.pluvData[pt.id];
+    const P  = pd ? pd.P_latest : 0;
+    const r  = P2r(P);
+    const bg = P2bg(P, cfg.color);
+    const pct = Math.min(100, P / 280 * 100);
+    /* colour gradient based on rainfall intensity */
+    const lum = P > 160 ? '#ff4444' : P > 90 ? cfg.color : P > 30 ? cfg.color : 'rgba(255,255,255,.35)';
+    const icon = L.divIcon({
+      className: '',
+      html: `<div style="
+        width:${r*2}px;height:${r*2}px;border-radius:50%;
+        background:${bg};border:1.5px solid ${lum}66;
+        display:flex;align-items:center;justify-content:center;
+        color:${lum};font-family:'Barlow Condensed',sans-serif;
+        font-size:${r < 10 ? 7 : 9}px;font-weight:700;
+        box-shadow:0 0 ${r*1.6}px ${lum}55;
+        transition:transform .2s;
+      " onmouseenter="this.style.transform='scale(1.6)'"
+         onmouseleave="this.style.transform='scale(1)'">${P > 0 ? P.toFixed(0) : '?'}</div>`,
+      iconSize: [r*2, r*2], iconAnchor: [r, r]
+    });
+    const mk = L.marker([pt.lat, pt.lon], { icon }).addTo(LEAFMAP);
+    mk.bindPopup(buildPluvPopup(pt, pd, cfg.color));
+    mk.on('click', () => selectPluv(pt.id));
+    LMARKERS[pt.id] = mk;
+  }
+
+  for (const sta of cfg.stations) {
+    const c = sta.type === 'exutoire' ? '#ff2d55' : '#ffd060';
+    const icon = L.divIcon({
+      className: '',
+      html: `<div style="
+        background:rgba(1,6,9,.93);border:1px solid ${c};border-radius:2px;
+        padding:2px 7px;color:${c};font-family:'Fira Code',monospace;font-size:8px;
+        letter-spacing:.5px;white-space:nowrap;
+        box-shadow:0 0 10px ${c}44;
+      ">${sta.name}</div>`,
+      iconSize: [null, null], iconAnchor: [0, 10]
+    });
+    const mk = L.marker([sta.lat, sta.lon], { icon }).addTo(LEAFMAP);
+    mk.bindPopup(`<div style="font-family:'Fira Code',monospace">
+      <b style="color:#fff;font-size:12px">${sta.name}</b><br>
+      <span style="color:${c};font-size:8px;letter-spacing:1px">${sta.type==='exutoire'?'EXUTOIRE':'STATION HYDROMÉTRIQUE'}</span><br><br>
+      <span style="color:var(--muted)">Fleuve</span> <b>${sta.river}</b><br>
+      <span style="color:var(--muted)">Aire</span> <b>${(sta.area||0).toLocaleString()} km²</b><br>
+      <span style="color:var(--muted)">Altitude</span> <b>${sta.alt||'—'} m</b><br>
+      <span style="color:var(--muted)">Position</span> <b>${sta.lat}°N · ${sta.lon}°E</b>
+    </div>`);
+    LSTATIONS[sta.id] = mk;
+  }
+}
+
+function buildPluvPopup(pt, pd, col) {
+  const P    = pd ? pd.P_latest : 0;
+  const ETP  = pd ? pd.ETP_latest : '—';
+  const mo   = pd ? pd.month : '—';
+  return `<div style="font-family:'Fira Code',monospace;min-width:195px">
+    <div style="font-size:13px;color:#fff;font-weight:600;margin-bottom:4px">🌧 ${pt.commune}</div>
+    <div style="font-size:7.5px;color:${col};letter-spacing:1.5px;margin-bottom:8px">${pt.dep.toUpperCase()} · ${pt.lat}°N ${pt.lon}°E · Alt.${pt.alt}m</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:8px">
+      <div style="background:rgba(0,222,255,.07);border:1px solid rgba(0,222,255,.15);border-radius:2px;padding:7px;text-align:center">
+        <div style="font-size:6.5px;color:#1c5070;letter-spacing:2px;margin-bottom:3px">PLUIE MENSUELLE</div>
+        <div style="font-family:'Barlow Condensed',sans-serif;font-size:26px;font-weight:900;color:${col};line-height:1">${P.toFixed(0)}</div>
+        <div style="font-size:7px;color:#2870a0">mm / mois · ERA5</div>
+      </div>
+      <div style="background:rgba(255,107,53,.06);border:1px solid rgba(255,107,53,.15);border-radius:2px;padding:7px;text-align:center">
+        <div style="font-size:6.5px;color:#1c5070;letter-spacing:2px;margin-bottom:3px">ETP</div>
+        <div style="font-family:'Barlow Condensed',sans-serif;font-size:26px;font-weight:900;color:#ff6b35;line-height:1">${typeof ETP==='number'?ETP.toFixed(0):ETP}</div>
+        <div style="font-size:7px;color:#2870a0">mm / mois</div>
+      </div>
+    </div>
+    <div style="font-size:8.5px;color:#1c5070">Données Open-Meteo ERA5 · ${mo}</div>
+  </div>`;
+}
+
+/* ════════════════════════════════
+   PLUVIO LIST
+════════════════════════════════ */
+function renderPlist() {
+  const cfg = BASINS[APP.basin];
+  let pts = [...cfg.pluvio];
+  if (APP.filter) {
+    const q = APP.filter.toLowerCase();
+    pts = pts.filter(p => p.commune.toLowerCase().includes(q) || p.dep.toLowerCase().includes(q));
+  }
+  if (APP.sortKey === 'P') pts.sort((a,b) => (APP.pluvData[b.id]?.P_latest||0) - (APP.pluvData[a.id]?.P_latest||0));
+  if (APP.sortKey === 'lat') pts.sort((a,b) => b.lat - a.lat);
+  if (APP.sortKey === 'dep') pts.sort((a,b) => a.dep.localeCompare(b.dep));
+
+  const maxP = Math.max(1, ...Object.values(APP.pluvData).map(p => p.P_latest||0));
+  const col  = BASINS[APP.basin].color;
+
+  document.getElementById('plist').innerHTML = pts.map((pt, idx) => {
+    const pd  = APP.pluvData[pt.id];
+    const P   = pd ? pd.P_latest : 0;
+    const pct = Math.round(P / maxP * 100);
+    const hue = P > 150 ? '#ff2d55' : P > 80 ? col : P > 20 ? col : 'rgba(255,255,255,.2)';
+    const sel = APP.selPluv === pt.id ? 'sel' : '';
+    return `<div class="pitem ${sel}" id="pi-${pt.id}" onclick="selectPluv('${pt.id}')" style="animation-delay:${idx*.02}s">
+      <div>
+        <div class="pi-name">${pt.commune}</div>
+        <div class="pi-dep">${pt.dep} · ${pt.lat.toFixed(2)}°N · ${pt.alt}m</div>
+      </div>
+      <div class="pi-right">
+        <div class="pi-bar"><div class="pi-fill" style="width:${pct}%;background:${hue}"></div></div>
+        <div class="pi-v" style="color:${hue}">${P.toFixed(0)}<span style="font-size:7.5px;color:var(--dim)"> mm</span></div>
+        <div class="pi-dot" style="background:${pd ? hue : 'rgba(255,255,255,.1)'}"></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function selectPluv(pid) {
+  APP.selPluv = pid;
+  renderPlist();
+  const pt = BASINS[APP.basin].pluvio.find(p => p.id === pid);
+  const pd = APP.pluvData[pid];
+  if (!pt) return;
+  LEAFMAP.panTo([pt.lat, pt.lon], { animate:true, duration:.5 });
+  if (LMARKERS[pid]) LMARKERS[pid].openPopup();
+  const P = pd ? pd.P_latest : 0;
+  document.getElementById('mapInfoBody').innerHTML = `
+    <div style="font-size:11px;color:#fff;font-weight:600;margin-bottom:6px">${pt.commune}</div>
+    ${[
+      ['Département', pt.dep],
+      ['Coordonnées', `${pt.lat}°N · ${pt.lon}°E`],
+      ['Altitude', pt.alt + ' m'],
+      ['P mensuelle', P.toFixed(1) + ' mm'],
+      ['ETP', (pd?.ETP_latest != null ? pd.ETP_latest.toFixed(1) : '—') + ' mm'],
+      ['Source', 'Open-Meteo ERA5'],
+      ['Mois réf.', pd?.month || '—']
+    ].map(([k,v]) => `<div class="mi-row"><span>${k}</span><span>${v}</span></div>`).join('')}`;
+}
+
+function filterPluv(v)  { APP.filter  = v; renderPlist(); }
+function sortPluv(key)  {
+  APP.sortKey = key;
+  document.querySelectorAll('.sort-btn').forEach(b => b.classList.remove('active'));
+  const ids = {P:'sortP', lat:'sortLat', dep:'sortDep'};
+  if (ids[key]) document.getElementById(ids[key]).classList.add('active');
+  renderPlist();
+}
+
+/* ════════════════════════════════
+   CHARTS — base options
+════════════════════════════════ */
+const WMO_ICO = {0:'☀️',1:'🌤',2:'⛅',3:'☁️',45:'🌫',51:'🌦',61:'🌧',71:'🌨',80:'🌦',81:'🌧',95:'⛈',99:'⛈'};
+function wmoIcon(c) {
+  const keys = Object.keys(WMO_ICO).map(Number).sort((a,b)=>b-a);
+  for (const k of keys) if (c >= k) return WMO_ICO[k];
+  return '🌤';
+}
+
+const BASE_OPT = {
+  responsive: true, maintainAspectRatio: true,
+  animation: { duration: 850, easing: 'easeInOutQuart' },
+  plugins: {
+    legend: {
+      labels: { color:'#2870a0', font:{ family:"'Fira Code',monospace", size:8.5 }, boxWidth:10, padding:8 }
+    },
+    tooltip: {
+      backgroundColor: 'rgba(1,6,9,.97)', borderColor:'#0d2e4a', borderWidth:1,
+      titleColor: '#daf0f8', bodyColor: '#3d8ec0', padding:9,
+      titleFont: { family:"'Fira Code',monospace", size:10 },
+      bodyFont:  { family:"'Fira Code',monospace", size:8.5 }
+    }
+  },
+  scales: {
+    x: { ticks:{ color:'#1c5070', font:{ family:"'Fira Code',monospace", size:7.5 }, maxTicksLimit:20 }, grid:{ color:'rgba(13,46,74,.4)' } },
+    y: { ticks:{ color:'#1c5070', font:{ family:"'Fira Code',monospace", size:7.5 } }, grid:{ color:'rgba(13,46,74,.4)' } }
+  }
+};
+
+function mkChart(id, config) {
+  if (CHARTS[id]) { CHARTS[id].destroy(); delete CHARTS[id]; }
+  const el = document.getElementById(id);
+  if (!el) return;
+  CHARTS[id] = new Chart(el.getContext('2d'), config);
+}
+
+function spark(svgId, data, col) {
+  const el = document.getElementById(svgId);
+  if (!el || data.length < 2) return;
+  const W = 48, H = 18;
+  const mn = Math.min(...data), mx = Math.max(...data);
+  const sx = i => (i / (data.length - 1)) * W;
+  const sy = v => mx === mn ? H/2 : H - (v - mn) / (mx - mn) * H;
+  el.innerHTML = `<polyline points="${data.map((v,i)=>`${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(' ')}"
+    fill="none" stroke="${col}" stroke-width="1.2" stroke-linecap="round"/>`;
+}
+
+function animNum(id, val, dec) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const from = parseFloat(el.textContent.replace(/[^0-9.-]/g,'')) || 0;
+  const t0   = performance.now(), dur = 700;
+  const ease = t => t < .5 ? 2*t*t : -1+(4-2*t)*t;
+  const step = now => {
+    const t = Math.min((now - t0) / dur, 1);
+    el.textContent = (from + (val - from) * ease(t)).toFixed(dec || 0);
+    if (t < 1) requestAnimationFrame(step);
+    else {
+      el.textContent = val.toFixed(dec || 0);
+      el.closest('.kpi') && el.closest('.kpi').classList.add('ready');
+    }
+  };
+  requestAnimationFrame(step);
+}
+
+function setTrend(id, val, ref) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!ref || ref === 0) { el.className='kpi-trend nx'; el.textContent='—'; return; }
+  const d = ((val - ref) / ref * 100).toFixed(0);
+  el.className = 'kpi-trend ' + (+d >= 0 ? 'up' : 'dn');
+  el.innerHTML = (+d >= 0 ? '▲' : '▼') + ` ${Math.abs(d)}% réf`;
+}
+
+/* ════════════════════════════════
+   MAIN CHART BUILDER
+════════════════════════════════ */
+function buildAllCharts() {
+  const M   = APP.monthly;
+  const col = BASINS[APP.basin].color;
+  const lbl = M.map(m => m.ym || '');
+  const Qs  = M.map(m => m.Q);
+  const Ps  = M.map(m => m.P_scen || m.P || 0);
+  const ETRs= M.map(m => m.ETR || 0);
+  const Rs  = M.map(m => m.R || 0);
+  const Rcs = M.map(m => m.Perc || 0);
+  const Ss  = M.map(m => m.S_pct || 0);
+  const ETPs= M.map(m => m.ETP || 120);
+
+  if (!M.length) return;
+
+  /* Sub-labels */
+  document.getElementById('sub-hydro').textContent = `${BASINS[APP.basin].name} · ${lbl[0]} → ${lbl.at(-1)} · GR2M`;
+  document.getElementById('badge-scen').textContent = {normal:'ERA5 OBSERVÉ',drought:'SÉCHERESSE −62%',flood:'CRUE +110%'}[APP.scen] || '—';
+
+  /* ── Hydrogramme ── */
+  mkChart('chHydro', {
+    type:'line',
+    data:{ labels:lbl, datasets:[
+      { label:'Q simulé (m³/s)', data:Qs, borderColor:col, backgroundColor:col+'14',
+        fill:true, tension:.42, pointRadius:M.length>30?0:2.5,
+        pointBackgroundColor:col, borderWidth:2.5 },
+      { label:`Moy. ${avg(Qs).toFixed(0)} m³/s`, data:Array(M.length).fill(+avg(Qs).toFixed(1)),
+        borderColor:'rgba(255,255,255,.18)', borderDash:[6,4],
+        pointRadius:0, fill:false, borderWidth:1 }
+    ]},
+    options: BASE_OPT
+  });
+
+  /* ── Précipitations ── */
+  mkChart('chRain', {
+    type:'bar',
+    data:{ labels:lbl, datasets:[
+      { label:'P Thiessen ERA5 (mm)', data:Ps,
+        backgroundColor: Ps.map(p => p>180?'#ff2d5588':p>100?'#ff6b3588':col+'55'),
+        borderColor:     Ps.map(p => p>180?'#ff2d55':p>100?'#ff6b35':col),
+        borderWidth:1, borderRadius:3 }
+    ]},
+    options: BASE_OPT
+  });
+
+  /* ── FDA ── */
+  const Qs_sorted = [...Qs].sort((a,b)=>b-a);
+  const fdaX = Qs_sorted.map((_,i) => ((i+1)/(Qs_sorted.length+1)*100).toFixed(1));
+  mkChart('chFDC', {
+    type:'line',
+    data:{ labels:fdaX, datasets:[
+      { label:'Débit (m³/s)', data:Qs_sorted,
+        borderColor:col, backgroundColor:col+'10',
+        fill:true, tension:0, pointRadius:0, borderWidth:2 }
+    ]},
+    options: { ...BASE_OPT, scales:{
+      x:{ ...BASE_OPT.scales.x, title:{ display:true, text:'Fréquence de dépassement (%)', color:'#1c5070', font:{size:7.5} }},
+      y:{ ...BASE_OPT.scales.y, title:{ display:true, text:'Q (m³/s)', color:'#1c5070', font:{size:7.5} }}
+    }}
+  });
+
+  /* ── Bilan empilé ── */
+  mkChart('chBilan', {
+    type:'bar',
+    data:{ labels:lbl, datasets:[
+      { label:'ETR',        data:ETRs, backgroundColor:'#00ffcc33', borderColor:'#00ffcc', borderWidth:1, borderRadius:1 },
+      { label:'Ruissell.',  data:Rs,   backgroundColor:col+'33',    borderColor:col,        borderWidth:1, borderRadius:1 },
+      { label:'Recharge',   data:Rcs,  backgroundColor:'#ffc84033', borderColor:'#ffc840',  borderWidth:1, borderRadius:1 }
+    ]},
+    options:{ ...BASE_OPT, scales:{ x:{...BASE_OPT.scales.x,stacked:true}, y:{...BASE_OPT.scales.y,stacked:true} }}
+  });
+
+  /* ── ETR vs ETP ── */
+  mkChart('chETP', {
+    type:'line',
+    data:{ labels:lbl, datasets:[
+      { label:'ETR réelle',   data:ETRs, borderColor:'#00ffcc', backgroundColor:'#00ffcc0c', fill:true, tension:.4, borderWidth:2 },
+      { label:'ETP Penman-M.',data:ETPs, borderColor:col, borderDash:[5,4], fill:false, tension:.4, pointRadius:0 }
+    ]},
+    options: BASE_OPT
+  });
+
+  /* ── Sol ── */
+  mkChart('chSol', {
+    type:'line',
+    data:{ labels:lbl, datasets:[
+      { label:'Stock sol (%)',data:Ss, borderColor:'#ffc840', backgroundColor:'#ffc84010', fill:true, tension:.4, pointRadius:0, borderWidth:2 },
+      { label:'Seuil 30%',   data:Array(M.length).fill(30), borderColor:'rgba(255,45,85,.3)', borderDash:[4,4], pointRadius:0, fill:false }
+    ]},
+    options:{ ...BASE_OPT, scales:{ ...BASE_OPT.scales, y:{ ...BASE_OPT.scales.y, min:0, max:100 } }}
+  });
+
+  /* ── SPI ── */
+  const spiVals = spi(Ps);
+  mkChart('chSPI', {
+    type:'bar',
+    data:{ labels:lbl, datasets:[
+      { label:'SPI', data:spiVals,
+        backgroundColor: spiVals.map(v => v>=0?'rgba(0,255,204,.55)':'rgba(255,45,85,.55)'),
+        borderColor:     spiVals.map(v => v>=0?'#00ffcc':'#ff2d55'),
+        borderWidth:1, borderRadius:2 }
+    ]},
+    options: BASE_OPT
+  });
+
+  /* ── Recharge ── */
+  mkChart('chRch', {
+    type:'bar',
+    data:{ labels:lbl, datasets:[
+      { label:'Recharge nappe (mm)', data:Rcs,
+        backgroundColor: Rcs.map(v => v>20?'#ffc840bb':v>8?'#ffc84077':'#ffc84033'),
+        borderColor:'#ffc840', borderWidth:1, borderRadius:3 }
+    ]},
+    options: BASE_OPT
+  });
+
+  /* ── Forecast ── */
+  renderForecast();
+
+  /* ── Bilan table ── */
+  renderBilanTable();
+
+  /* ── Stats ── */
+  renderStats();
+
+  /* ── Compare (deferred) ── */
+  renderCompare();
+}
+
+/* ════════════════════════════════
+   BILAN TABLE
+════════════════════════════════ */
+function renderBilanTable() {
+  const M   = APP.monthly;
+  if (!M.length) return;
+  const P   = avg(M.map(m => m.P_scen || m.P || 0));
+  const ETR = avg(M.map(m => m.ETR || 0));
+  const R   = avg(M.map(m => m.R   || 0));
+  const Rc  = avg(M.map(m => m.Perc|| 0));
+  const dS  = Math.max(0, P - ETR - R - Rc);
+  const rows = [
+    { s:'P',     n:'Précipitations ERA5',     v:P,   c:'#00deff', r:'ENTRÉE SATELLITE' },
+    { s:'ETR',   n:'Évapotranspiration réelle',v:ETR, c:'#00ffcc', r:'SORTIE ATMO.' },
+    { s:'R',     n:'Ruissellement surface',    v:R,   c:'#ff6b35', r:'SORTIE RAPIDE' },
+    { s:'Q_sout',n:'Recharge nappe profonde',  v:Rc,  c:'#ffc840', r:'SORTIE LENTE' },
+    { s:'ΔS',    n:'Variation stock sol',      v:dS,  c:'#b04dff', r:'STOCKAGE' },
+  ];
+  document.getElementById('bilanBody').innerHTML = rows.map(r => {
+    const p = P > 0 ? Math.round(r.v / P * 100) : 0;
+    return `<tr>
+      <td style="color:${r.c};font-size:9px">${r.n}</td>
+      <td style="color:${r.c}" class="bt-sym">${r.s}</td>
+      <td class="bt-val" style="color:${r.c}">${r.v.toFixed(1)}</td>
+      <td style="color:var(--muted)">${p}%</td>
+      <td><div style="display:flex;align-items:center;gap:6px">
+        <div class="bt-bar-bg"><div class="bt-bar-fg" style="width:${p}%;background:${r.c}"></div></div>
+      </div></td>
+      <td class="bt-flag" style="color:${r.c}">${r.r}</td>
+    </tr>`;
+  }).join('');
+}
+
+/* ════════════════════════════════
+   STATS
+════════════════════════════════ */
+function renderStats() {
+  const k  = APP.kpis;
+  const Qs = APP.monthly.map(m => m.Q || 0);
+  if (!Qs.length) return;
+  const statItems = [
+    { l:'Q moyen',  v:k.Q_mean,  u:'m³/s', c:'#00deff' },
+    { l:'Q médiane',v:k.Q_med,   u:'m³/s', c:'#00ffcc' },
+    { l:'Q max',    v:k.Q_max,   u:'m³/s', c:'#ff2d55' },
+    { l:'Q min',    v:k.Q_min,   u:'m³/s', c:'#ffc840' },
+    { l:'Écart-type',v:k.Q_std,  u:'m³/s', c:'#b04dff' },
+    { l:'Coef. Var.',v:+(k.Q_cv*100).toFixed(0), u:'%', c:'#ff6b35' },
+  ];
+  // Ajouter données NASA si disponibles
+  if (APP.nasaData && APP.kpis.rad_mean) {
+    statItems.push({ l:'Rayonnement',    v:APP.kpis.rad_mean, u:'MJ/m²/j · MERRA-2', c:'#ffc840' });
+    statItems.push({ l:'Humidité relat.',v:APP.kpis.rh_mean||0, u:'% · NASA POWER', c:'#00ffcc' });
+    statItems.push({ l:'Température',   v:APP.kpis.T2M_mean||0, u:'°C · MERRA-2', c:'#ff6b35' });
+  }
+  document.getElementById('statsGrid').innerHTML = statItems.map(s =>
+    `<div class="stat-item"><div class="stat-lbl">${s.l}</div>
+    <div class="stat-val" style="color:${s.c}">${s.v}</div>
+    <div class="stat-unit">${s.u}</div></div>`
+  ).join('');
+
+  /* box-style chart via bar */
+  const sortedQ = [...Qs].sort((a,b)=>a-b);
+  const q25v = q25(sortedQ), q75v = q75(sortedQ);
+  mkChart('chBox', {
+    type:'bar',
+    data:{
+      labels:['Q25','Médiane','Moyenne','Q75','Max'],
+      datasets:[{ label:'Débit (m³/s)',
+        data:[q25v, med(sortedQ), avg(Qs), q75v, mmax(Qs)],
+        backgroundColor:['#ffc84055','#00deff88','#00ffcc88','#ff6b3555','#ff2d5588'],
+        borderColor:    ['#ffc840','#00deff','#00ffcc','#ff6b35','#ff2d55'],
+        borderWidth:1.5, borderRadius:4
+      }]
+    },
+    options:{ ...BASE_OPT, indexAxis:'y' }
+  });
+}
+
+/* ════════════════════════════════
+   FORECAST
+════════════════════════════════ */
+function renderForecast() {
+  const fc  = APP.forecasts;
+  const col = BASINS[APP.basin].color;
+  const strip = document.getElementById('fcStrip');
+  if (!fc.length) {
+    strip.innerHTML = '<div style="color:var(--muted);font-size:8px;padding:10px">Prévisions indisponibles</div>';
+    return;
+  }
+  strip.innerHTML = fc.map(f => {
+    const d   = new Date(f.date);
+    const day = ['Di','Lu','Ma','Me','Je','Ve','Sa'][d.getDay()];
+    const hue = f.P_mm > 20 ? '#ff2d55' : f.P_mm > 5 ? '#ffc840' : col;
+    return `<div class="fc-card">
+      <div class="fc-dt">${day} ${d.getDate()}/${d.getMonth()+1}</div>
+      <div class="fc-ico">${wmoIcon(f.wcode || 0)}</div>
+      <div class="fc-p" style="color:${hue}">${f.P_mm.toFixed(0)}<span style="font-size:7.5px;color:var(--dim)">mm</span></div>
+      <div class="fc-prob">${f.prob}%</div>
+    </div>`;
+  }).join('');
+
+  if (fc.length) {
+    document.getElementById('fcRange').textContent = `${fc[0].date} → ${fc.at(-1).date}`;
+    document.getElementById('fcSub').textContent   = `${BASINS[APP.basin].stations[0].name} · GFS/ICON/ECMWF`;
+  }
+
+  mkChart('chFC', {
+    type:'bar',
+    data:{
+      labels: fc.map(f => f.date.slice(5)),
+      datasets:[{ label:'P prévue (mm/j)', data: fc.map(f => f.P_mm),
+        backgroundColor: fc.map(f => f.P_mm>20?'#ff2d5566':f.P_mm>5?'#ffc84066':col+'55'),
+        borderColor: col, borderWidth:1, borderRadius:2
+      }]
+    },
+    options: BASE_OPT
+  });
+}
+
+/* ════════════════════════════════
+   COMPARE
+════════════════════════════════ */
+function renderCompare() {
+  const allK = Object.keys(APP.allData).filter(k => k.endsWith(APP.scen));
+  if (allK.length < 2) return;
+
+  const bids  = allK.map(k => k.replace(APP.scen,''));
+  const Qms   = bids.map(b => APP.allData[b+APP.scen].Q_mean);
+  const Pas   = bids.map(b => APP.allData[b+APP.scen].P_annual);
+  const Crs   = bids.map(b => APP.allData[b+APP.scen].crue_idx);
+  const ETRs  = bids.map(b => APP.allData[b+APP.scen].ETR_annual);
+  const cols  = bids.map(b => BASINS[b].color);
+  const names = bids.map(b => BASINS[b].fleuve);
+
+  mkChart('chCmp', {
+    type:'bar',
+    data:{ labels:names, datasets:[
+      { label:'Q moyen (m³/s)', data:Qms,
+        backgroundColor: cols.map(c=>c+'99'), borderColor:cols, borderWidth:1.5, borderRadius:4 }
+    ]},
+    options:{ ...BASE_OPT, indexAxis:'y', scales:{
+      x:{ ...BASE_OPT.scales.x, title:{ display:true, text:'Débit moyen (m³/s)', color:'#1c5070', font:{size:7.5} }},
+      y:{ ...BASE_OPT.scales.y }
+    }}
+  });
+
+  /* Scenarios chart for Ouémé */
+  const ouKey = 'oueme' + APP.scen;
+  if (APP.allData['ouemenormal'] || APP.allData[ouKey]) {
+    const rawN = APP.allData['ouemenormal'];
+    const rawD = APP.allData['ouemedrought'];
+    const rawF = APP.allData['ouemeflood'];
+    if (rawN && rawD && rawF) {
+      const mons = rawN.P_arr ? rawN.P_arr.map((_,i)=>'M'+(i+1)) : [];
+      mkChart('chScen', {
+        type:'line',
+        data:{ labels:mons, datasets:[
+          { label:'Normal',     data:rawN.Q_arr||[], borderColor:'#00deff', backgroundColor:'#00deff0c', fill:true, tension:.4, pointRadius:0, borderWidth:2 },
+          { label:'Sécheresse', data:rawD.Q_arr||[], borderColor:'#ffc840', backgroundColor:'#ffc8400c', fill:true, tension:.4, pointRadius:0 },
+          { label:'Crue',       data:rawF.Q_arr||[], borderColor:'#ff6b35', backgroundColor:'#ff6b350c', fill:true, tension:.4, pointRadius:0, borderWidth:2 }
+        ]},
+        options: BASE_OPT
+      });
+    }
+  }
+
+  /* Compare table */
+  const sorted = [...bids].sort((a,b) => APP.allData[b+APP.scen].Q_mean - APP.allData[a+APP.scen].Q_mean);
+  document.getElementById('cmpBody').innerHTML = sorted.map((bid, rank) => {
+    const d   = APP.allData[bid+APP.scen];
+    const cC  = d.crue_idx > 6 ? '#ff2d55' : d.crue_idx > 4 ? '#ffc840' : '#00ffcc';
+    return `<tr>
+      <td><span style="color:${d.color};font-family:'Barlow Condensed',sans-serif;font-size:12px;font-weight:700">${BASINS[bid].fleuve}</span></td>
+      <td class="ct-val" style="color:${d.color}">${d.Q_mean}</td>
+      <td class="ct-val" style="color:#00ffcc">${d.P_annual}</td>
+      <td class="ct-val" style="color:${cC}">${d.crue_idx}</td>
+      <td class="ct-val" style="color:#ffc840">${d.ETR_annual}</td>
+      <td><span class="rank" style="background:${d.color}22;color:${d.color};border:1px solid ${d.color}44">#${rank+1}</span></td>
+    </tr>`;
+  }).join('');
+}
+
+/* ════════════════════════════════
+   INTERPRETATIONS
+════════════════════════════════ */
+function buildInterpretations() {
+  const k    = APP.kpis;
+  const M    = APP.monthly;
+  const col  = BASINS[APP.basin].color;
+  const scen = APP.scen;
+  if (!M.length) return;
+
+  const Qs    = M.map(m => m.Q || 0);
+  const Ps    = M.map(m => m.P_scen || m.P || 0);
+  const ETRs  = M.map(m => m.ETR || 0);
+  const ETPs  = M.map(m => m.ETP || 120);
+  const Rcs   = M.map(m => m.Perc || 0);
+  const Ss    = M.map(m => m.S_pct || 0);
+  const avgETR  = avg(ETRs);
+  const avgETP  = avg(ETPs);
+  const avgSol  = avg(Ss);
+  const spiVals = spi(Ps);
+  const nDry    = spiVals.filter(v => v < -1).length;
+  const nWet    = spiVals.filter(v => v >  1).length;
+
+  /* Main left panel */
+  let main = '';
+  if      (k.crue_idx >= 8) main = `<span class="d">⚠ CRUE EXTRÊME</span> — Indice <span class="k">${k.crue_idx}/10</span>. Q simulé <span class="k">${k.Q_mean} m³/s</span>. Zones riveraines en danger. Activer le plan ORSEC.`;
+  else if (k.crue_idx >= 5) main = `<span class="w">⚠ Risque crue modéré</span> — Indice <span class="k">${k.crue_idx}/10</span>. Surveillance renforcée recommandée à Bétérou et Savè.`;
+  else if (scen==='drought') main = `<span class="w">🌵 Sécheresse simulée</span> — P réduite à 38%. Recharge nappe <span class="k">${k.Rech_mean} mm/mois</span>. Stress hydrique agricole sévère.`;
+  else main = `<span class="g">✓ Conditions normales</span> — Q moy <span class="k">${k.Q_mean} m³/s</span> · P <span class="k">${k.P_monthly} mm/mois</span> · ETR <span class="k">${k.ETR_annual} mm/an</span> · <span class="k">${k.n_pluvio}</span> pluvio actifs.`;
+  document.getElementById('ibMain').innerHTML = main;
+
+  /* SPI strip */
+  const strip = document.getElementById('spiStrip');
+  strip.innerHTML = spiVals.slice(-18).map(v => {
+    const h = Math.max(4, Math.abs(v) * 10);
+    const c = v >= 0 ? '#00ffcc' : '#ff2d55';
+    return `<div class="spi-col" style="height:${h}px;background:${c}66;border-top:2px solid ${c}" title="SPI:${v}"></div>`;
+  }).join('');
+
+  /* setInterp helper */
+  function SI(iId, tId, html, type) {
+    const box = document.getElementById(iId);
+    if (box) box.className = 'interp' + (type && type!=='info' ? ' '+type : '');
+    const el = document.getElementById(tId);
+    if (el) el.innerHTML = html;
+  }
+
+  /* Hydro */
+  const cvPct = Math.round(k.Q_cv * 100);
+  SI('ib-hydro','ibt-hydro',
+    `Débit moyen <b>${k.Q_mean} m³/s</b>, max <b>${k.Q_max} m³/s</b>, min <b>${k.Q_min} m³/s</b>. ` +
+    `CV = <b>${cvPct}%</b> → régime <b>${cvPct>60?'très variable (torrentiel tropical)':'modérément variable'}</b>. ` +
+    `${k.crue_idx>5?`<br><b style="color:var(--red)">Indice crue ${k.crue_idx}/10 — risque significatif d'inondation.</b>`:'Aucun risque de crue majeur.'}`,
+    k.crue_idx>5?'danger':k.crue_idx>3?'warn':'good');
+
+  /* Rain */
+  const maxP = mmax(Ps), minP = mmin(Ps.filter(p=>p>0)||[0]);
+  SI('ib-rain','ibt-rain',
+    `P mensuelle moyenne (Thiessen) : <b>${k.P_monthly} mm</b>. P annuelle : <b>${k.P_annual} mm</b>. ` +
+    `Max = <b>${maxP.toFixed(0)} mm</b>, Min = <b>${minP.toFixed(0)} mm</b>. ` +
+    `Mois SPI < −1 : <b>${nDry}</b> — Mois SPI > +1 : <b>${nWet}</b>. ` +
+    (k.P_annual < 700 ? `<br><b style="color:var(--amber)">Pluie annuelle insuffisante pour l'agriculture pluviale (seuil ~800 mm).</b>` :
+                        `<br><span style="color:var(--teal)">Pluie annuelle satisfaisante pour le régime sub-soudanien.</span>`),
+    k.P_annual < 700 ? 'warn' : 'good');
+
+  /* FDA */
+  const Qs_s = [...Qs].sort((a,b)=>b-a);
+  const q10  = Qs_s[Math.floor(Qs_s.length * 0.1)] || 0;
+  const q90  = Qs_s[Math.floor(Qs_s.length * 0.9)] || 0;
+  SI('ib-fdc','ibt-fdc',
+    `Débit dépassé 10% du temps (Q10) : <b>${q10.toFixed(0)} m³/s</b>. ` +
+    `Débit dépassé 90% du temps (Q90, débit de base) : <b>${q90.toFixed(1)} m³/s</b>. ` +
+    `Rapport Q10/Q90 = <b>${q90>0?(q10/q90).toFixed(1):'>10'}</b>. ` +
+    `La pente de la courbe indique un régime <b>${k.Q_cv>0.6?'fortement variable':'modérément régularisé'}</b>.`,
+    'info');
+
+  /* Bilan */
+  const pETR = k.P_monthly>0?Math.round(avgETR/k.P_monthly*100):0;
+  const pR   = k.P_monthly>0?Math.round(avg(M.map(m=>m.R||0))/k.P_monthly*100):0;
+  const pRch = k.P_monthly>0?Math.round(k.Rech_mean/k.P_monthly*100):0;
+  SI('ib-bilan','ibt-bilan',
+    `<b>${pETR}%</b> de la pluie est restituée par ETR, <b>${pR}%</b> ruisselle, <b>${pRch}%</b> recharge la nappe. ` +
+    (pETR>70?`<br><span style="color:var(--amber)">ETR dominante — couverture végétale dense ou stress hydrique élevé.</span>`:
+              `<br><span style="color:var(--teal)">Bilan équilibré, conforme au régime sub-soudanien.</span>`),
+    pETR>70?'warn':'good');
+
+  /* ETP */
+  const ratioEE = avgETP>0?Math.round(avgETR/avgETP*100):0;
+  SI('ib-etp','ibt-etp',
+    `ETP Penman-Monteith moy. = <b>${avgETP.toFixed(0)} mm/mois</b>. ETR/ETP = <b>${ratioEE}%</b>. ` +
+    (ratioEE < 65 ?
+      `<span style="color:var(--amber)">Déficit évapotranspiratoire marqué — végétation en stress hydrique saisonnier.</span>`:
+      `<span style="color:var(--teal)">Bonne disponibilité en eau — ETR proche de l'ETP en saison humide.</span>`),
+    ratioEE<65?'warn':'good');
+
+  /* Sol */
+  SI('ib-sol','ibt-sol',
+    `Stock sol moyen = <b>${avgSol.toFixed(0)}%</b> de X₁ (${(avgSol*3).toFixed(0)} mm sur 300 mm). ` +
+    (avgSol < 30 ? `<span style="color:var(--red)">Sol en état sec critique — risque de fissuration et stress sévère des cultures.</span>` :
+     avgSol > 80 ? `<span style="color:var(--amber)">Sol proche saturation — ruissellement accru et infiltration réduite.</span>` :
+                   `<span style="color:var(--teal)">Humidité sol dans la plage optimale pour la végétation.</span>`),
+    avgSol<30?'danger':avgSol>80?'warn':'good');
+
+  /* Forecast */
+  const totFC = APP.forecasts.reduce((s,f)=>s+f.P_mm,0);
+  SI('ib-fc','ibt-fc',
+    `Total pluviométrique prévu sur 16 jours : <b>${totFC.toFixed(0)} mm</b>. ` +
+    (totFC>220?`<span style="color:var(--red)">⚠ Précipitations excessives prévues — risque de crue à surveiller.</span>`:
+     totFC<15? `<span style="color:var(--amber)">⚠ Sécheresse prévue — apports hydriques insuffisants.</span>`:
+               `<span style="color:var(--teal)">Précipitations dans la normale saisonnière.</span>`),
+    totFC>220?'danger':totFC<15?'warn':'good');
+
+  /* SPI */
+  SI('ib-spi','ibt-spi',
+    `L'indice SPI normalisé montre <b>${nDry}</b> mois déficitaires (SPI < −1) et <b>${nWet}</b> mois excédentaires (SPI > +1) sur la période. ` +
+    `Un SPI < −1 indique une sécheresse modérée à forte ; > +1 indique des précipitations exceptionnelles.`,
+    nDry>nWet?'warn':nWet>nDry?'good':'info');
+
+  /* Recharge */
+  SI('ib-rch','ibt-rch',
+    `Recharge nappe moy. = <b>${k.Rech_mean} mm/mois</b> (percolation profonde GR2M). ` +
+    `${k.Rech_mean < 5 ? `<span style="color:var(--amber)">Recharge insuffisante — nappes phréatiques en dépletion.</span>` :
+    k.Rech_mean > 25 ? `<span style="color:var(--teal)">Recharge abondante — bonne alimentation des aquifères.</span>` :
+    `<span style="color:var(--teal)">Recharge modérée, satisfaisante pour l'alimentation des points d'eau.</span>`}`,
+    k.Rech_mean<5?'warn':'good');
+
+  /* Compare */
+  SI('ib-cmp','ibt-cmp',
+    `L'Ouémé (50 000 km²) génère le débit absolu le plus élevé du fait de sa grande superficie. ` +
+    `L'Alibori, bien que vaste (35 000 km²), présente un débit plus faible en raison du régime semi-aride du nord Bénin. ` +
+    `Le Zou et l'Okpara sont les plus régularisés par leur bassin versant compact.`,
+    'info');
+
+  SI('ib-cmp2','ibt-cmp2',
+    `Hiérarchie des débits (observé) : Ouémé > Alibori > Mono > Zou > Okpara. ` +
+    `En scénario de sécheresse, tous les débits chutent de ~62%. En crue extrême, l'Ouémé peut atteindre plus de 3 000 m³/s à Bonou.`,
+    'info');
+
+  SI('ib-scen','ibt-scen',
+    `Sur l'Ouémé, le rapport Q(crue)/Q(sécheresse) est ≈ <b>5.5×</b>. ` +
+    `Le scénario de crue génère un indice de risque > 8/10 en pointe de saison humide (août–octobre). ` +
+    `La sécheresse réduit le module à moins de <b>50 m³/s</b>, menaçant l'alimentation en eau potable.`,
+    'warn');
+}
+
+/* ════════════════════════════════
+   KPI UPDATE
+════════════════════════════════ */
+function updateKPIs() {
+  const k = APP.kpis;
+  animNum('kvQ',   k.Q_mean    || 0, 1);
+  animNum('kvP',   k.P_monthly || 0, 0);
+  animNum('kvETR', k.ETR_annual|| 0, 0);
+  animNum('kvCrue',k.crue_idx  || 0, 1);
+  animNum('kvRch', k.Rech_mean || 0, 1);
+  animNum('kvNp',  k.n_pluvio  || 0, 0);
+  setTrend('ktQ',   k.Q_mean,    280);
+  setTrend('ktP',   k.P_monthly,  92);
+  setTrend('ktETR', k.ETR_annual, 1050);
+  setTrend('ktCrue',k.crue_idx,   3.5);
+  spark('spQ', APP.monthly.slice(-12).map(m=>m.Q||0),   APP.kpis.Q_mean>0?BASINS[APP.basin].color:'#00deff');
+  spark('spP', APP.monthly.slice(-12).map(m=>m.P_scen||m.P||0), '#00ffcc');
+}
+
+/* ════════════════════════════════
+   ALERT
+════════════════════════════════ */
+function updateAlert() {
+  const k = APP.kpis;
+  let cls, ico, msg;
+  if      (k.crue_idx >= 8) { cls='danger'; ico='🚨'; msg=`ALERTE CRUE — Indice ${k.crue_idx}/10 · Q=${k.Q_mean} m³/s · Zones riveraines évacuées`; }
+  else if (k.crue_idx >= 5) { cls='warn';   ico='⚠️';  msg=`Risque crue modéré — Indice ${k.crue_idx}/10 · Surveillance renforcée`; }
+  else if (APP.scen==='drought') { cls='warn'; ico='🌵'; msg=`Sécheresse simulée — P=${k.P_annual} mm/an · Déficit ${k.deficit} mm`; }
+  else                      { cls='ok';    ico='✅';  msg=`${BASINS[APP.basin].name} · ${k.n_pluvio} pluvio actifs · Q=${k.Q_mean} m³/s · ERA5 temps réel`; }
+  const bar = document.getElementById('alertBar');
+  bar.className = `alert show ${cls}`;
+  document.getElementById('alertIco').textContent = ico;
+  document.getElementById('alertMsg').textContent = msg;
+}
+
+/* ════════════════════════════════
+   équation ANIMATION
+════════════════════════════════ */
+let eqChipTimer = null;
+function startEqAnimation() {
+  const text  = 'P(t) = ETR(t) + R(t) + ΔS(t) + Q_sout(t)';
+  const el    = document.getElementById('eqBody');
+  if (!el) return;
+  el.textContent = '';
+  el.classList.add('typing');
+  let i = 0;
+  const tid = setInterval(() => {
+    el.textContent = text.slice(0, ++i);
+    if (i >= text.length) { clearInterval(tid); el.classList.remove('typing'); startChipAnim(); }
+  }, 30);
+}
+function startChipAnim() {
+  const ids = ['ec0','ec1','ec2','ec3','ec4','ec5','ec6'];
+  let idx = 0;
+  if (eqChipTimer) clearInterval(eqChipTimer);
+  eqChipTimer = setInterval(() => {
+    document.querySelectorAll('.eq-chip').forEach(c => c.classList.remove('hl'));
+    const el = document.getElementById(ids[idx]);
+    if (el) el.classList.add('hl');
+    idx = (idx + 1) % ids.length;
+  }, 1300);
+}
+
+/* ════════════════════════════════
+   TABS
+════════════════════════════════ */
+function showTab(name) {
+  document.querySelectorAll('.tpane').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  const pane = document.getElementById('tab-' + name);
+  if (pane) pane.classList.add('active');
+  document.querySelectorAll('.tab').forEach(t => {
+    if (t.textContent.trim().toLowerCase().startsWith(name.slice(0,3).toLowerCase()))
+      t.classList.add('active');
+  });
+}
+
+/* ════════════════════════════════
+   BASIN SWITCH
+════════════════════════════════ */
+function switchBasin(bid) {
+  APP.basin   = bid;
+  APP.selPluv = null;
+  APP.pluvData = {};
+  APP.monthly  = [];
+  document.querySelectorAll('.btab').forEach(t => t.classList.toggle('active', t.dataset.b === bid));
+  runAll(true);
+}
+
+function applyScen() {
+  APP.scen     = document.getElementById('selScen').value;
+  APP.pluvData = {};
+  APP.monthly  = [];
+  runAll(false);
+}
+
+function reload() {
+  APP.pluvData = {};
+  APP.monthly  = [];
+  runAll(true);
+}
+
+/* ════════════════════════════════
+   EXPORTS
+════════════════════════════════ */
+function doExportCSV() {
+  if (!APP.monthly.length) return;
+  const header = 'Auteur,Dominique Akpiti HOSSOU,INE/UAC,GIRE S3A54\n' +
+    'Bassin,' + BASINS[APP.basin].name + '\n' +
+    'Scénario,' + APP.scen + '\n' +
+    'Date export,' + new Date().toISOString() + '\n\n' +
+    'Date,P_scen_mm,P_raw_mm,ETP_mm,ETR_mm,R_mm,Recharge_mm,S_pct,Q_m3s,Crue_idx';
+  const rows = APP.monthly.map(m =>
+    [m.ym, m.P_scen||m.P, m.P_raw||'', m.ETP, m.ETR, m.R, m.Perc, m.S_pct, m.Q, m.crue].join(',')
+  );
+  const blob = new Blob([[header, ...rows].join('\n')], { type:'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `hydrotwin_omega_${APP.basin}_${APP.scen}_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+}
+
+function doExportJSON() {
+  if (!APP.monthly.length) return;
+  const data = {
+    meta: {
+      auteur:    'Dominique Akpiti HOSSOU',
+      institution:'INE / UAC',
+      programme: 'GIRE S3A54 · Hydrologie 4.0',
+      bassin:    BASINS[APP.basin].name,
+      fleuve:    BASINS[APP.basin].fleuve,
+      scenario:  APP.scen,
+      n_pluvio:  BASINS[APP.basin].pluvio.length,
+      modele:    'GR2M · Mouelhi et al. (2006)',
+      sources:   ['Open-Meteo ERA5 (Copernicus)', 'GFS/ICON/ECMWF'],
+      generated: new Date().toLocaleString('fr-FR', { timeZone: 'Africa/Porto-Novo' }) + ' WAT'
+    },
+    kpis:      APP.kpis,
+    monthly:   APP.monthly,
+    forecasts: APP.forecasts
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type:'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `hydrotwin_omega_${APP.basin}_${APP.scen}.json`;
+  a.click();
+}
+
+/* ════════════════════════════════
+   MAP BANNER & STATUS
+════════════════════════════════ */
+function setMapBanner(type, msg) {
+  const el = document.getElementById('mapBanner');
+  el.className = `map-banner ${type}`;
+  document.getElementById('mapBannerMsg').textContent = msg;
+}
+function setSt(t)  { document.getElementById('spSt').textContent = t; }
+function setPbar(p){ document.getElementById('pbar').style.width = p + '%'; document.getElementById('spBar').style.width = p + '%'; }
+
+/* ════════════════════════════════
+   MAIN RUN
+════════════════════════════════ */
+async function runAll(showSplash) {
+  if (showSplash) {
+    document.getElementById('splash').classList.remove('out');
+    setPbar(5);
+  }
+  const btn = document.getElementById('btnLoad');
+  if (btn) btn.disabled = true;
+
+  try {
+    setSt('Chargement données satellite…');
+    await loadBasin(APP.basin);
+    setPbar(88); setSt('Rendu carte & graphiques…');
+    renderMap();
+    renderPlist();
+    updateKPIs();
+    updateAlert();
+    buildAllCharts();
+    buildInterpretations();
+    setPbar(100); setSt('Terminé ✓');
+
+    setTimeout(() => {
+      document.getElementById('splash').classList.add('out');
+      startEqAnimation();
+      setPbar(0);
+    }, 700);
+
+  } catch (err) {
+    console.error('[HYDRO·TWIN Ω]', err);
+    setSt('Erreur : ' + (err.message || err));
+    setMapBanner('err', '⚠ Erreur de chargement — ' + (err.message || 'Vérifiez la console'));
+    setTimeout(() => { document.getElementById('splash').classList.add('out'); }, 2000);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+/* ════════════════════════════════
+   INIT
+════════════════════════════════ */
+initMap();
+runAll(true);
+</script>
+</body>
+</html>
